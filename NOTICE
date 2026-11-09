@@ -1,0 +1,16 @@
+extinguished-or-erased
+Copyright 2026 Nikolaos Dionysios Fragkos
+
+This product includes software derived from latent-policy-gradients
+(https://github.com/jr-brown/latent-policy-gradients).
+
+latent-policy-gradients
+Copyright 2026 Jason Brown
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not
+use this file except in compliance with the License. You may obtain a copy
+of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Derived files:

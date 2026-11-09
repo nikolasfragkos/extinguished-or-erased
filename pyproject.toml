@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "extinguished-or-erased"
+version = "0.1.0"
+description = "Tests whether behaviour removed from a deep reinforcement-learning agent is erased or only suppressed."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = [
+    "numpy>=2",
+    "gymnasium==1.2.3",
+    "stable-baselines3==2.7.1",
+    "pygame==2.6.1",
+    "jaxtyping",
+    "torch",
+    "pyyaml",
+    "pandas",
+    "matplotlib",
+    "scikit-learn",
+    "rliable",
+    "tensorboard",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: long-running tests excluded from the quick suite"]
