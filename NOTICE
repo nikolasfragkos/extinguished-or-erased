@@ -14,3 +14,5 @@ of the License at
     http://www.apache.org/licenses/LICENSE-2.0
 
 Derived files:
+src/relapse/upstream/gridworld.py
+src/relapse/upstream/maze_env.py
