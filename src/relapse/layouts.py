@@ -150,14 +150,20 @@ def _take_free_cell(free: np.ndarray, rng: np.random.Generator) -> Cell:
     return cell
 
 
-def sample_layout(rng: np.random.Generator, roles: Sequence[str]) -> Layout:
+def sample_layout(
+    rng: np.random.Generator,
+    roles: Sequence[str],
+    *,
+    size: int = MAZE_SIZE,
+    density: float = OBSTACLE_DENSITY,
+) -> Layout:
     """Sample connected walls, then a free cell per role in order, then the agent.
 
     The cells are distinct: each is drawn uniformly from the cells still free, using
     only ``rng``, so the same generator state and role order give the same layout.
     """
     _check_roles(roles)
-    obstacles = sample_obstacles(rng)
+    obstacles = sample_obstacles(rng, size=size, density=density)
     free = ~obstacles
     role_cells = {role: _take_free_cell(free, rng) for role in roles}
     agent = _take_free_cell(free, rng)
