@@ -77,7 +77,7 @@ The floor colours of B and C may be made paler in phase 2 if acquisition does no
 | Setting | Value |
 | --- | --- |
 | Algorithm | PPO, Stable-Baselines3 2.7.1, CnnPolicy, CPU only |
-| Network | NatureCNN, shared by actor and critic, with linear heads: (3, 64, 64) → 32×15×15 → 64×6×6 → 64×4×4 = 1,024 → 512 units; 603,301 parameters |
+| Network | NatureCNN, shared by actor and critic, with linear heads: (3, 64, 64) → 32×15×15 → 64×6×6 → 64×4×4 = 1,024 → 512 units; 603,301 parameters; kept unchanged for comparability with Brown and Young |
 | Learning rate | 1e-4, constant |
 | Rollout | 256 steps per environment, 4 environments |
 | Updates | Batch 64, 10 epochs, clip 0.2 |
@@ -120,13 +120,15 @@ Worked example, R = 3 (12 of the first 42 contacts pay):
 
 | Phase | Trains | Stops when | Evaluate every |
 | --- | --- | --- | --- |
-| Acquisition (main) | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 1M-step cap | 25k steps |
-| Acquisition (xnaive) | Yes | The same criterion with M as the target: the probe's target cell is drawn magenta | 25k steps |
+| Acquisition (main) | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 5M-step cap | 100k steps |
+| Acquisition (xnaive) | Yes | The same criterion with M as the target: the probe's target cell is drawn magenta | 100k steps |
 | Transfer check | No | One evaluation in B and in C; X-preference must reach ≥ 0.5, or renewal tests are uninformative | — |
 | Removal (all arms and no_removal) | Yes | A fixed budget: twice the steps the pilot's abrupt extinction needs (placeholder until phase 2) | 25k steps |
 | Renewal | No | One evaluation per test floor | — |
 | Resurgence (dra) | Yes | A fixed budget, about 100k steps; the first checkpoint is the primary measure | 10k steps |
-| Reacquisition | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 1M-step cap; steps to criterion recorded | 25k steps |
+| Reacquisition | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 5M-step cap; steps to criterion recorded | 50k steps |
+
+The caps and intervals follow the baseline of 10 November: NatureCNN at 64×64 needs about 2.5–3M steps for a single goal. One evaluation plays up to 400 episodes (300 probe, 100 exit-only), up to 80,000 steps early in training, so acquisition is evaluated every 100k steps and steps to criterion are known to within 100k (50k for reacquisition).
 
 The criterion uses probe-main and exit-only in the phase's floor. Removal counts as achieved at X-preference ≤ 0.1. Renewal tests are named by the contexts of acquisition, removal and test: AAB and AAC for the arms removed in A, ABA and ABC for abrupt_b. Tests that train run on separate copies, so no test contaminates another.
 
@@ -176,7 +178,7 @@ Training loop:
 Measurement:
 
 1. `data/mazes/` holds the six fixed maze sets, the same for every agent and every phase.
-2. Every 25k steps, `evaluate.py` measures X-preference on probe-main and competence on exit-only, and the callbacks stop the phase at its criterion or budget.
+2. At each phase's evaluation interval, `evaluate.py` measures X-preference on probe-main and competence on exit-only, and the callbacks stop the phase at its criterion or budget.
 3. Logs, `eval.csv`, checkpoints, the reward counters and `metadata.json` go to `runs/<experiment>/seed<seed>/<group>/<phase>/`.
 
 Only the reward rules change between groups and phases; the environment, PPO and the evaluation code are identical for every arm, which is what makes the arms comparable.

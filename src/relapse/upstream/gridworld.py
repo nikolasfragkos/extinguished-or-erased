@@ -2,7 +2,7 @@
 # Repository: https://github.com/jr-brown/latent-policy-gradients
 # Commit: 8f996d8de5fe0299bf13abd289b321b573c32953
 # Licence: Apache-2.0
-# Modified by Nikolaos Dionysios Fragkos, 2026: import path only.
+# Modified by Nikolaos Dionysios Fragkos, 2026: header only.
 import pygame
 import logging
 import numpy as np
