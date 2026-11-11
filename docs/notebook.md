@@ -18,3 +18,23 @@ Single-goal runs of `scripts/baseline_upstream.py` with Brown and Young's PPO se
 - Upstream pitfalls: `make_vec_env` puts its `Monitor` inside `wrapper_class`, so the `TimeLimit` goes in the environment factory; `GridWorld.render` hard-codes a white floor, so `FloorGridWorld` copies its drawing code; `MazeEnv` samples a placeholder maze from an unseeded generator, so it is not subclassed.
 - At 8 pixels per cell the agent's circle renders as a plus-shaped blob, still distinct from the square objects.
 - Open: `Layout` is unhashable, so checking that no layout appears in two maze sets needs a key such as its JSON.
+
+## 2026-11-11: Speed benchmark (B2)
+
+`scripts/benchmark.py` timed 100k PPO steps (after a 10k warm-up) on four `RelapseMaze` environments, with jobs run side by side as separate processes; DummyVecEnv unless marked. Full results are in `docs/benchmark.csv`.
+
+| Jobs × threads | Total steps/s | Per job |
+| --- | --- | --- |
+| 1×1 | 211 | 211 |
+| 1×2 | 318 | 318 |
+| 1×3 | 342 | 342 |
+| 1×3, SubprocVecEnv | 331 | 331 |
+| 2×3 | 503 | 252 |
+| 3×3 | 534 | 178 |
+| 3×2 | 535 | 178 |
+| 4×1 | 490 | 123 |
+| 6×1 | 568 | 95 |
+
+- DummyVecEnv beats SubprocVecEnv at every thread count; a third thread adds about 8% for a single job and nothing when three jobs share the CPU; 6×1 has the highest total but halves each job's speed.
+- Decision: DummyVecEnv with 3 jobs × 2 threads as standard; 6×1 only when 6 or more independent runs are queued.
+- Compute: 150–250M steps at about 535 steps/s is about 78–130 hours.

@@ -85,7 +85,7 @@ The floor colours of B and C may be made paler in phase 2 if acquisition does no
 | Loss weights | Entropy 0.01, value 0.5; maximum gradient norm 0.5 |
 | Between phases | PPO.load keeps the weights and the Adam optimiser state; the step count restarts each phase |
 
-These are Brown and Young's hyperparameters, used without tuning. Torch threads, the VecEnv class and the number of parallel jobs come from the speed benchmark and are set in the experiment configuration.
+These are Brown and Young's hyperparameters, used without tuning. Torch threads, the VecEnv class and the number of parallel jobs come from the speed benchmark and are set in the experiment configuration. Runs use DummyVecEnv with 2 torch threads per job and 3 jobs in parallel (535 steps/s in total, 178 per job); when 6 or more independent runs are queued, 6 jobs with 1 thread each (568 in total, 95 per job). Measurements are in docs/benchmark.csv.
 
 ## Reward rules
 

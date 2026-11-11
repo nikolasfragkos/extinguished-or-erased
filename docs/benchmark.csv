@@ -1,0 +1,38 @@
+# cpu: AMD Ryzen 5 5500U with Radeon Graphics
+# logical_cores: 12
+# python: 3.12.16
+# torch: 2.15.0+cpu
+# date: 2026-11-11
+# note: part (c) measured on 2026-11-11 by separate runs under the same conditions (charger in, no other programs open)
+part,vec,threads,n_jobs,job,steps,seconds,steps_per_s
+single,dummy,1,1,0,100352,474.9,211.3
+single,dummy,2,1,0,100352,315.7,317.9
+single,dummy,3,1,0,100352,293.0,342.5
+single,subproc,1,1,0,100352,486.0,206.5
+single,subproc,2,1,0,100352,332.1,302.1
+single,subproc,3,1,0,100352,302.9,331.4
+parallel,dummy,3,1,0,100352,294.1,341.2
+parallel,dummy,3,1,total,100352,294.1,341.2
+parallel,dummy,3,2,0,100352,398.3,252.0
+parallel,dummy,3,2,1,100352,399.4,251.2
+parallel,dummy,3,2,total,200704,399.4,503.2
+parallel,dummy,3,3,0,100352,580.7,172.8
+parallel,dummy,3,3,1,100352,542.0,185.1
+parallel,dummy,3,3,2,100352,571.5,175.6
+parallel,dummy,3,3,total,301056,580.7,533.6
+parallel-c,dummy,1,4,0,100352,813.7,123.3
+parallel-c,dummy,1,4,1,100352,819.8,122.4
+parallel-c,dummy,1,4,2,100352,819.1,122.5
+parallel-c,dummy,1,4,3,100352,821.0,122.2
+parallel-c,dummy,1,4,total,401408,821.0,490.4
+parallel-c,dummy,1,6,0,100352,1063.0,94.4
+parallel-c,dummy,1,6,1,100352,1057.3,94.9
+parallel-c,dummy,1,6,2,100352,1061.3,94.6
+parallel-c,dummy,1,6,3,100352,1056.6,95.0
+parallel-c,dummy,1,6,4,100352,1061.8,94.5
+parallel-c,dummy,1,6,5,100352,1058.2,94.8
+parallel-c,dummy,1,6,total,602112,1063.0,568.2
+parallel-c,dummy,2,3,0,100352,560.2,179.1
+parallel-c,dummy,2,3,1,100352,565.5,177.5
+parallel-c,dummy,2,3,2,100352,562.9,178.3
+parallel-c,dummy,2,3,total,301056,565.5,534.9

@@ -1,0 +1,15 @@
+# PPO, from docs/design.md: "Agent" (Brown and Young's settings, used without tuning)
+policy: CnnPolicy     # NatureCNN shared by actor and critic, 603,301 parameters
+n_envs: 4             # parallel environments per training run
+device: cpu
+kwargs:               # passed unchanged to stable_baselines3.PPO
+  learning_rate: 1.0e-4  # constant; written with a dot so YAML reads a float
+  n_steps: 256           # rollout steps per environment
+  batch_size: 64
+  n_epochs: 10
+  gamma: 0.95
+  gae_lambda: 0.9
+  clip_range: 0.2
+  ent_coef: 0.01
+  vf_coef: 0.5
+  max_grad_norm: 0.5
