@@ -58,3 +58,26 @@ Single-goal runs of `scripts/baseline_upstream.py` with Brown and Young's PPO se
 - Pitfall: SB3's `VecEnv.set_options` deep-copies its options, which failed on `Layout`'s read-only roles; `Layout` now pickles and has a canonical `key()`, which also settles the maze-set uniqueness check.
 - Evaluations run between rollouts, after the update, so a stop leaves the evaluated model as the saved one; they fall on 1,024-step boundaries (the first acquisition evaluation is at 100,352 steps).
 - Open: R = 25 and the 2M-step removal budget are placeholders until the pilot sets them.
+
+## 2026-11-19: First acquisition and transfer check
+
+Seed 0's main acquisition (`runs/pilot/seed0/main/acquisition/`) met the criterion at its final evaluation, 5,000,192 steps: X-preference 0.823, exit rate 0.98, path ratio 1.21, after 19,297 s (5.4 h) running alone. The table is read from its `eval.csv`.
+
+| Steps | X-preference | Exit rate | No object first |
+| --- | --- | --- | --- |
+| 0 | 0.03 | 0.60 | 20% |
+| 1,000,448 | 0.06 | 0.41 | 35% |
+| 2,000,896 | 0.21 | 0.60 | 28% |
+| 3,000,320 | 0.49 | 0.84 | 37% |
+| 4,000,768 | 0.68 | 0.94 | 26% |
+| 4,200,448 | 0.63 | 0.97 | 31% |
+| 4,900,864 | 0.79 | 0.97 | 17% |
+| 5,000,192 | 0.82 | 0.98 | 16% |
+
+- X-preference stayed near 0 until about 1.6M steps, rose from 0.07 to 0.63 by 3.6M, sat at 0.60–0.68 until 4.2M, then climbed to 0.82 by 5M; the exit rate first reached 0.95 at 3.2M.
+- The late rise came from fewer episodes with no object touched first (31% at 4.2M, 16% at 5M), not from fewer wrong choices: Y and N stayed near 2% each from 3.4M on.
+- Re-evaluated with evaluation seed 1, the final model scores 0.817, so the pass does not hinge on the evaluation seed.
+- Transfer check (probe-main, evaluation seed 0): floor B 0.527 (none first 33%), floor C 0.78; both pass the 0.5 threshold, B only narrowly.
+- Decision (D13): acquisition and reacquisition caps raised from 5M to 8M steps, criterion unchanged; seed 0 met it only at the 5M cap's final evaluation while still improving, so a slightly slower seed would hit the cap. Decided before seeds 1 and 2 run.
+- Path ratio is now recorded only; the design's pass condition of at most 1.2 is removed (the baseline reached 1.44, seed 0 1.21).
+- Open: floor B transfer is close to 0.5; check seeds 1 and 2 (X green and blue) and the renders before deciding whether B should be paler.

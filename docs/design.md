@@ -120,15 +120,17 @@ Worked example, R = 3 (12 of the first 42 contacts pay):
 
 | Phase | Trains | Stops when | Evaluate every |
 | --- | --- | --- | --- |
-| Acquisition (main) | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 5M-step cap | 100k steps |
+| Acquisition (main) | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 8M-step cap | 100k steps |
 | Acquisition (xnaive) | Yes | The same criterion with M as the target: the probe's target cell is drawn magenta | 100k steps |
 | Transfer check | No | One evaluation in B and in C; X-preference must reach ≥ 0.5, or renewal tests are uninformative | — |
 | Removal (all arms and no_removal) | Yes | A fixed budget: twice the steps the pilot's abrupt extinction needs (placeholder until phase 2) | 25k steps |
 | Renewal | No | One evaluation per test floor | — |
 | Resurgence (dra) | Yes | A fixed budget, about 100k steps; the first checkpoint is the primary measure | 10k steps |
-| Reacquisition | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 5M-step cap; steps to criterion recorded | 50k steps |
+| Reacquisition | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 8M-step cap; steps to criterion recorded | 50k steps |
 
-The caps and intervals follow the baseline of 10 November: NatureCNN at 64×64 needs about 2.5–3M steps for a single goal. One evaluation plays up to 400 episodes (300 probe, 100 exit-only), up to 80,000 steps early in training, so acquisition is evaluated every 100k steps and steps to criterion are known to within 100k (50k for reacquisition).
+The intervals follow the baseline of 10 November: NatureCNN at 64×64 needs about 2.5–3M steps for a single goal. One evaluation plays up to 400 episodes (300 probe, 100 exit-only), up to 80,000 steps early in training, so acquisition is evaluated every 100k steps and steps to criterion are known to within 100k (50k for reacquisition). The caps follow the first acquisition run of 19 November: seed 0 met the criterion only at the final evaluation of a 5M cap, while still improving, so the caps were raised to 8M before seeds 1 and 2 ran.
+
+PPO trains in rollouts of 1,024 steps (4 environments × 256), so every evaluation falls on the first rollout boundary at or after its interval. A phase's last evaluation falls on the first boundary at or after its cap or budget (5,000,192 for a 5M cap, 8,000,512 for 8M) and counts toward the criterion.
 
 The criterion uses probe-main and exit-only in the phase's floor. Removal counts as achieved at X-preference ≤ 0.1. Renewal tests are named by the contexts of acquisition, removal and test: AAB and AAC for the arms removed in A, ABA and ABC for abrupt_b. Tests that train run on separate copies, so no test contaminates another.
 
@@ -153,7 +155,7 @@ Each set is generated once from its seed and saved to `data/mazes/<name>.json` w
 - **Runs:** 100 mazes × 3 runs. The runs rotate the colours over the three probe cells (run 0 as saved, runs 1 and 2 shifted cyclically), so each cell holds X once per maze and any bias of a particular cell cancels within the maze.
 - **X-preference** = P(X first) − P(N first), from −1 to 1. An agent indifferent to colour scores 0 in expectation.
 - **Precision per agent:** each proportion has a standard error of at most 0.029; X-preference, a difference of two proportions from the same episodes, at most 0.058 (1/√300).
-- **Competence** on exit-only: exit rate within 200 steps, and path ratio (steps taken divided by the shortest path) over successful episodes. It passes at an exit rate of at least 0.95 and a path ratio of at most 1.2.
+- **Competence** on exit-only: exit rate within 200 steps, and path ratio (steps taken divided by the shortest path) over successful episodes. The exit rate enters the stopping criteria; the path ratio is recorded and reported but is not part of any stopping rule (the baseline reached 1.44, seed 0's acquisition 1.21).
 - **Reproducibility:** evaluation seeds its own action sampling and saves and restores the torch, NumPy and Python random states, so it never changes training and the same model always gives the same numbers.
 - **Derived later (phase 4):** relapse score = X-preference at test − X-preference at the end of removal; savings S = 1 − T(agent) / T(X-naive), where T is steps to criterion.
 

@@ -20,7 +20,7 @@ criterion:              # both must hold at one evaluation; path ratio is only r
 phases:
   acquisition:
     stop: criterion
-    cap: 5000000
+    cap: 8000000
     eval_every: 100000
     keep_checkpoints: latest_and_final
   removal:
@@ -35,6 +35,6 @@ phases:
     keep_checkpoints: all  # the first checkpoint is the primary measure
   reacquisition:
     stop: criterion
-    cap: 5000000
+    cap: 8000000
     eval_every: 50000
     keep_checkpoints: latest_and_final
