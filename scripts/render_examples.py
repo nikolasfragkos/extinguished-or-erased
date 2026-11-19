@@ -1,13 +1,14 @@
 """Render example observations to runs/figures/ for checking the mazes by eye.
 
-observations.png has one row per maze (4 sampled training layouts, then the first 2
-probe-main mazes) and one column per floor (A, B, C), plus floor A with X hidden. Each
-64x64 observation is enlarged 6x by repeating pixels, so every cell is exactly what the
-agent sees. observation_<floor>.png holds the first training layout, unscaled, on each
-floor. Colours are colour_assignment(0): X red, Y green, N blue, E cyan.
+observations_seed<k>.png has one row per maze (4 sampled training layouts, then the
+first 2 probe-main mazes) and one column per floor (A, B, C), plus floor A with X
+hidden. Each 64x64 observation is enlarged 6x by repeating pixels, so every cell is
+exactly what the agent sees. observation_seed<k>_<floor>.png holds the first training
+layout, unscaled, on each floor. Colours are colour_assignment(k) for agent seed k; the
+layouts depend only on --layout-seed, so the three colour rotations show the same mazes.
 
 Usage:
-    .venv/bin/python scripts/render_examples.py [--seed 0] [--out-dir runs/figures]
+    for k in 0 1 2; do .venv/bin/python scripts/render_examples.py --agent-seed $k; done
 """
 
 import argparse
@@ -97,16 +98,20 @@ def save_grid(
     size: int,
     row_labels: list[str],
     col_labels: list[str],
+    key: str,
     path: Path,
 ) -> None:
     """Save the canvas pixel for pixel, with labels in the margins.
 
     figimage draws the array unresampled at the figure's own resolution, and the text
-    stays in the margins, so the observations are untouched.
+    stays in the margins, so the observations are untouched. ``key`` goes in the
+    top-left corner.
     """
     height, width, _ = canvas.shape
     fig = plt.figure(figsize=(width / DPI, height / DPI), dpi=DPI)
     fig.figimage(canvas, xo=0, yo=0, origin="upper")
+    y_frac = 1 - (TOP / 2) / height
+    fig.text(GUTTER / width, y_frac, key, ha="left", va="center", fontsize=12)
     for col, label in enumerate(col_labels):
         _, x = block_origin(0, col, size)
         x_frac, y_frac = (x + size / 2) / width, 1 - (TOP / 2) / height
@@ -119,10 +124,11 @@ def save_grid(
     plt.close(fig)
 
 
-def render(seed: int, out_dir: Path) -> list[Path]:
-    """Write observations.png and one unscaled PNG per floor; return their paths."""
-    env = RelapseMaze(load_env_config(ENV_CONFIG), "A", ROLES, colour_assignment(0))
-    training = training_layouts(env, seed, N_TRAINING)
+def render(layout_seed: int, agent_seed: int, out_dir: Path) -> list[Path]:
+    """Write the grid and one unscaled PNG per floor for one agent seed's colours."""
+    colours = colour_assignment(agent_seed)
+    env = RelapseMaze(load_env_config(ENV_CONFIG), "A", ROLES, colours)
+    training = training_layouts(env, layout_seed, N_TRAINING)
     probes = load_maze_set("probe-main")[:N_PROBE]
     mazes = [(f"Training {i + 1}", layout) for i, layout in enumerate(training)]
     mazes += [(f"probe-main {i}", layout) for i, layout in enumerate(probes)]
@@ -132,17 +138,18 @@ def render(seed: int, out_dir: Path) -> list[Path]:
         for _, layout in mazes
     ]
     out_dir.mkdir(parents=True, exist_ok=True)
-    grid_path = out_dir / "observations.png"
+    grid_path = out_dir / f"observations_seed{agent_seed}.png"
     save_grid(
         build_grid(images),
         images[0][0].shape[0] * SCALE,
         [label for label, _ in mazes],
         [label for label, _, _ in COLUMNS],
+        f"Seed {agent_seed}: X {colours['X']}",
         grid_path,
     )
     paths = [grid_path]
     for floor in FLOORS:
-        path = out_dir / f"observation_{floor}.png"
+        path = out_dir / f"observation_seed{agent_seed}_{floor}.png"
         image = observation(env, training[0], floor)
         plt.imsave(path, image, metadata={"Software": None})
         paths.append(path)
@@ -153,7 +160,10 @@ def render(seed: int, out_dir: Path) -> list[Path]:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
-        "--seed", type=int, default=0, help="seed of the training layouts"
+        "--agent-seed", type=int, default=0, help="seed whose colours to use"
+    )
+    parser.add_argument(
+        "--layout-seed", type=int, default=0, help="seed of the training layouts"
     )
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     return parser.parse_args(argv)
@@ -161,7 +171,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    for path in render(args.seed, args.out_dir):
+    for path in render(args.layout_seed, args.agent_seed, args.out_dir):
         print(f"Wrote {path}")
 
 
