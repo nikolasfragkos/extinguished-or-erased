@@ -38,3 +38,22 @@ Single-goal runs of `scripts/baseline_upstream.py` with Brown and Young's PPO se
 - DummyVecEnv beats SubprocVecEnv at every thread count; a third thread adds about 8% for a single job and nothing when three jobs share the CPU; 6×1 has the highest total but halves each job's speed.
 - Decision: DummyVecEnv with 3 jobs × 2 threads as standard; 6×1 only when 6 or more independent runs are queued.
 - Compute: 150–250M steps at about 535 steps/s is about 78–130 hours.
+
+## 2026-11-19: Reward rules and maze sets (B3, B4)
+
+`relapse.rewards` adds object rewards in a VecEnv wrapper from `configs/rewards.yaml`, and `scripts/make_maze_sets.py` generated the six fixed maze sets in `data/mazes/`; all 78 tests pass.
+
+| Set | Mazes | Mean d | Mean path to E | Mean detour | Draws rejected |
+| --- | --- | --- | --- | --- | --- |
+| probe-main | 100 | 3.41 | 5.27 | 3.69 | 11.5% |
+| exit-only | 100 | — | 6.99 | — | 23.7% |
+| probe-train | 500 | 3.63 | 5.45 | 3.72 | 8.6% |
+| probe-test | 500 | 3.61 | 5.41 | 3.81 | 11.2% |
+| ablation-rank | 100 | 3.58 | 5.54 | 3.85 | 9.9% |
+| ablation-test | 100 | 3.55 | 5.77 | 3.88 | 7.4% |
+
+- Thinning counts contacts over all parallel environments in environment-index order, so two X contacts in one step get consecutive numbers; with R = 3 both schedules pay exactly the design's 12 of the first 42 contacts, and the counters survive a checkpoint mid-block.
+- d is uniform among each layout's feasible values, not across a set (probe-main: d = 2, 3, 4, 5 in 30, 25, 19 and 26 mazes); rejected draws are redrawn whole, so the sets stay uniform over valid layouts.
+- Regenerating every set from its seed reproduces its SHA-256, and no layout appears in two sets.
+- Pitfall: SB3's `VecEnv.set_options` deep-copies its options, which failed on `Layout`'s read-only roles; `Layout` now pickles and has a canonical `key()`, which also settles the maze-set uniqueness check.
+- Open: R = 25 is a placeholder until the pilot sets it.

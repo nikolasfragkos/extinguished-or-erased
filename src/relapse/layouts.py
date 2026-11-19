@@ -1,14 +1,19 @@
-"""Maze layouts: obstacle sampling, object placement and shortest paths.
+"""Maze layouts: obstacle sampling, object placement, shortest paths and maze sets.
 
 A layout fixes the walls, the agent's start and the cell of each object role. Walls
 follow upstream's rule (12 random placements on an 8x8 grid, repeats allowed) but are
 resampled until every free cell is connected, instead of falling back to an empty maze.
+
+The fixed maze sets of docs/design.md, "Maze sets", are generated, saved and validated
+here; scripts/make_maze_sets.py writes them to data/mazes/.
 """
 
+import hashlib
 import json
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
@@ -29,6 +34,16 @@ WALL_CHAR = "#"
 FREE_CHAR = "."
 
 Cell = tuple[int, int]
+
+# Maze sets. Bump GENERATOR_VERSION whenever a change would alter the generated layouts
+GENERATOR_VERSION = "1"
+PROBE_KIND = "probe"
+EXIT_KIND = "exit_only"
+PROBE_OBJECTS = ("X", "Y", "N")
+PROBE_DISTANCES = (2, 3, 4, 5)  # allowed BFS distances d of X, Y and N, E as a wall
+MAX_DETOUR = 6  # dist(start, cell) + dist(cell, E) - dist(start, E), in steps
+MIN_EXIT_DISTANCE = 4  # exit-only: shortest path from the start to E, in steps
+SET_HEADER_KEYS = ("name", "kind", "seed", "generator_version", "count", "sha256")
 
 
 def _as_cell(position: Iterable[Any]) -> Cell:
@@ -277,3 +292,278 @@ def on_some_shortest_path(
     if from_agent[row, col] < 0:
         return False
     return int(from_agent[row, col] + from_target[row, col]) == total
+
+
+@dataclass(frozen=True)
+class MazeSetSpec:
+    """One row of the design's maze-set table."""
+
+    name: str
+    count: int
+    seed: int
+    kind: str
+
+
+MAZE_SETS = (
+    MazeSetSpec("probe-main", 100, 1001, PROBE_KIND),
+    MazeSetSpec("exit-only", 100, 1002, EXIT_KIND),
+    MazeSetSpec("probe-train", 500, 1003, PROBE_KIND),
+    MazeSetSpec("probe-test", 500, 1004, PROBE_KIND),
+    MazeSetSpec("ablation-rank", 100, 1005, PROBE_KIND),
+    MazeSetSpec("ablation-test", 100, 1006, PROBE_KIND),
+)
+MAZE_SETS_BY_NAME = MappingProxyType({spec.name: spec for spec in MAZE_SETS})
+
+
+@dataclass(frozen=True)
+class ExitDistances:
+    """BFS distances for the probe constraints of one start and exit.
+
+    ``from_start`` treats E as a wall; ``from_exit`` starts at E; ``to_exit`` is the
+    shortest path from the start to E.
+    """
+
+    from_start: np.ndarray
+    from_exit: np.ndarray
+    to_exit: int
+
+    def detour(self, cell: Cell) -> int:
+        """dist(start, cell) + dist(cell, E) - dist(start, E), with E as a wall."""
+        return int(self.from_start[cell] + self.from_exit[cell]) - self.to_exit
+
+
+def exit_distances(
+    obstacles: np.ndarray, start: Cell, exit_cell: Cell
+) -> ExitDistances:
+    """The distances the probe constraints need, from two BFS passes."""
+    from_start = bfs_distances(obstacles, start, blocked=[exit_cell])
+    from_exit = bfs_distances(obstacles, exit_cell)
+    return ExitDistances(from_start, from_exit, int(from_exit[start]))
+
+
+def probe_candidates(
+    obstacles: np.ndarray, start: Cell, exit_cell: Cell
+) -> dict[int, list[Cell]]:
+    """For each allowed d, the cells that X, Y or N may stand on, in row-major order.
+
+    A candidate is at BFS distance d from the start with E as a wall, is not on any
+    shortest path from the start to E (detour 0) and has a detour of at most
+    MAX_DETOUR. The start and E are never candidates.
+    """
+    dist = exit_distances(obstacles, start, exit_cell)
+    candidates: dict[int, list[Cell]] = {d: [] for d in PROBE_DISTANCES}
+    for row, col in zip(*np.nonzero(dist.from_start > 0), strict=True):
+        cell = (int(row), int(col))
+        d = int(dist.from_start[cell])
+        if d in candidates and 0 < dist.detour(cell) <= MAX_DETOUR:
+            candidates[d].append(cell)
+    return candidates
+
+
+def feasible_distances(candidates: Mapping[int, Sequence[Cell]]) -> list[int]:
+    """The distances with at least three candidate cells, one each for X, Y and N."""
+    return [d for d, cells in candidates.items() if len(cells) >= len(PROBE_OBJECTS)]
+
+
+def _sample_start_and_exit(
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, Cell, Cell]:
+    """Connected walls, then E, then the start, each uniform among the free cells."""
+    obstacles = sample_obstacles(rng)
+    free = ~obstacles
+    exit_cell = _take_free_cell(free, rng)
+    start = _take_free_cell(free, rng)
+    return obstacles, exit_cell, start
+
+
+def sample_probe_layout(rng: np.random.Generator) -> Layout | None:
+    """Draw one probe layout, or return None if no d is feasible (the caller redraws).
+
+    d is chosen uniformly among the feasible distances, then three of its candidate
+    cells, then X, Y and N are assigned to them by a random permutation.
+    """
+    obstacles, exit_cell, start = _sample_start_and_exit(rng)
+    candidates = probe_candidates(obstacles, start, exit_cell)
+    feasible = feasible_distances(candidates)
+    if not feasible:
+        return None
+    d = int(rng.choice(feasible))
+    picks = rng.choice(len(candidates[d]), size=len(PROBE_OBJECTS), replace=False)
+    order = rng.permutation(len(PROBE_OBJECTS))
+    cells = [candidates[d][int(picks[i])] for i in order]
+    roles = dict(zip(PROBE_OBJECTS, cells, strict=True))
+    roles["E"] = exit_cell
+    return Layout(obstacles=obstacles, agent=start, roles=roles)
+
+
+def sample_exit_layout(rng: np.random.Generator) -> Layout | None:
+    """Draw one exit-only layout, or None if E is under MIN_EXIT_DISTANCE away."""
+    obstacles, exit_cell, start = _sample_start_and_exit(rng)
+    if int(bfs_distances(obstacles, exit_cell)[start]) < MIN_EXIT_DISTANCE:
+        return None
+    return Layout(obstacles=obstacles, agent=start, roles={"E": exit_cell})
+
+
+SAMPLERS = {PROBE_KIND: sample_probe_layout, EXIT_KIND: sample_exit_layout}
+
+
+@dataclass(frozen=True)
+class GeneratedSet:
+    """A generated maze set and how many draws it took."""
+
+    spec: MazeSetSpec
+    layouts: tuple[Layout, ...]
+    attempts: int
+
+    @property
+    def rejection_rate(self) -> float:
+        """The share of draws redrawn: infeasible layouts and in-set duplicates."""
+        return 1.0 - len(self.layouts) / self.attempts
+
+
+def generate_set(spec: MazeSetSpec, count: int | None = None) -> GeneratedSet:
+    """Draw ``count`` (default spec.count) distinct layouts from the set's own seed."""
+    count = spec.count if count is None else count
+    sampler = SAMPLERS[spec.kind]
+    rng = np.random.default_rng(spec.seed)
+    layouts: list[Layout] = []
+    keys: set[str] = set()
+    attempts = 0
+    while len(layouts) < count:
+        attempts += 1
+        layout = sampler(rng)
+        if layout is None or layout.key() in keys:
+            continue
+        keys.add(layout.key())
+        layouts.append(layout)
+    return GeneratedSet(spec, tuple(layouts), attempts)
+
+
+def layouts_sha256(layouts: Iterable[Layout]) -> str:
+    """SHA-256 of the layouts' keys, one per line, in order."""
+    text = "\n".join(layout.key() for layout in layouts)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def write_set(path: str | Path, generated: GeneratedSet) -> None:
+    """Save a set as JSON: the header fields, then one layout per line."""
+    spec = generated.spec
+    header = {
+        "name": spec.name,
+        "kind": spec.kind,
+        "seed": spec.seed,
+        "generator_version": GENERATOR_VERSION,
+        "count": len(generated.layouts),
+        "sha256": layouts_sha256(generated.layouts),
+    }
+    lines = ["{"]
+    lines += [f"  {json.dumps(key)}: {json.dumps(val)}," for key, val in header.items()]
+    lines.append('  "layouts": [')
+    lines.append(",\n".join(f"    {layout.key()}" for layout in generated.layouts))
+    lines += ["  ]", "}"]
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+
+
+def load_set(path: str | Path) -> tuple[dict[str, Any], list[Layout]]:
+    """Read a saved set: its header fields and its layouts, without checking them."""
+    data = json.loads(Path(path).read_text())
+    header = {key: data[key] for key in SET_HEADER_KEYS}
+    return header, [Layout.from_dict(item) for item in data["layouts"]]
+
+
+def check_probe_layout(layout: Layout) -> None:
+    """Raise ValueError unless the layout meets every probe constraint."""
+    _check_walls(layout)
+    if set(layout.roles) != {*PROBE_OBJECTS, "E"}:
+        raise ValueError(f"Probe roles must be X, Y, N, E, not {sorted(layout.roles)}")
+    dist = exit_distances(layout.obstacles, layout.agent, layout.roles["E"])
+    ds = {int(dist.from_start[layout.roles[role]]) for role in PROBE_OBJECTS}
+    if len(ds) != 1:
+        raise ValueError(f"X, Y and N are at different distances {sorted(ds)}")
+    (d,) = ds
+    if d not in PROBE_DISTANCES:
+        raise ValueError(f"Probe distance {d} is outside {PROBE_DISTANCES}")
+    for role in PROBE_OBJECTS:
+        detour = dist.detour(layout.roles[role])
+        if detour == 0:
+            raise ValueError(f"{role} lies on a shortest path from the start to E")
+        if detour > MAX_DETOUR:
+            raise ValueError(f"{role}'s detour {detour} exceeds {MAX_DETOUR}")
+
+
+def check_exit_layout(layout: Layout) -> None:
+    """Raise ValueError unless the layout meets the exit-only constraints."""
+    _check_walls(layout)
+    if set(layout.roles) != {"E"}:
+        raise ValueError(f"Exit-only roles must be E only, not {sorted(layout.roles)}")
+    distance = shortest_path_length(layout, "E")
+    if distance < MIN_EXIT_DISTANCE:
+        raise ValueError(f"E is {distance} steps away, under {MIN_EXIT_DISTANCE}")
+
+
+def _check_walls(layout: Layout) -> None:
+    shape = layout.obstacles.shape
+    if shape != (MAZE_SIZE, MAZE_SIZE):
+        raise ValueError(f"The grid must be {MAZE_SIZE}x{MAZE_SIZE}, not {shape}")
+    if not verify_connectivity(np.array(layout.obstacles)):
+        raise ValueError("The free cells are not all connected")
+
+
+CHECKS = {PROBE_KIND: check_probe_layout, EXIT_KIND: check_exit_layout}
+
+
+def validate_set(path: str | Path) -> list[Layout]:
+    """Re-check a saved set against the table, its hash and every constraint.
+
+    Raises ValueError naming the first problem, with the layout's index when one layout
+    fails; returns the layouts when all is well.
+    """
+    path = Path(path)
+    header, layouts = load_set(path)
+    spec = MAZE_SETS_BY_NAME.get(header["name"])
+    if spec is None or path.stem != spec.name:
+        raise ValueError(f"{path}: unknown set name {header['name']!r}")
+    for key, expected in (
+        ("kind", spec.kind),
+        ("seed", spec.seed),
+        ("count", spec.count),
+        ("generator_version", GENERATOR_VERSION),
+    ):
+        if header[key] != expected:
+            raise ValueError(f"{path}: {key} is {header[key]!r}, expected {expected!r}")
+    if len(layouts) != spec.count:
+        raise ValueError(f"{path}: {len(layouts)} layouts, expected {spec.count}")
+    if layouts_sha256(layouts) != header["sha256"]:
+        raise ValueError(f"{path}: the layouts do not match their SHA-256")
+    if len({layout.key() for layout in layouts}) != len(layouts):
+        raise ValueError(f"{path}: a layout appears twice")
+    for index, layout in enumerate(layouts):
+        try:
+            CHECKS[spec.kind](layout)
+        except ValueError as error:
+            raise ValueError(f"{path}: layout {index}: {error}") from error
+    return layouts
+
+
+def check_disjoint(paths: Iterable[str | Path]) -> None:
+    """Raise ValueError if any layout appears in two of the saved sets."""
+    seen: dict[str, str] = {}
+    for path in paths:
+        _, layouts = load_set(path)
+        for layout in layouts:
+            first = seen.setdefault(layout.key(), str(path))
+            if first != str(path):
+                raise ValueError(f"A layout appears in both {first} and {path}")
+
+
+def layout_stats(layout: Layout) -> dict[str, float]:
+    """Shortest path to E and, for probe layouts, d and the mean detour of X, Y, N."""
+    dist = exit_distances(layout.obstacles, layout.agent, layout.roles["E"])
+    stats: dict[str, float] = {"path_to_exit": float(dist.to_exit)}
+    if set(PROBE_OBJECTS) <= set(layout.roles):
+        cells = [layout.roles[role] for role in PROBE_OBJECTS]
+        stats["d"] = float(dist.from_start[cells[0]])
+        stats["detour"] = float(np.mean([dist.detour(cell) for cell in cells]))
+    return stats
