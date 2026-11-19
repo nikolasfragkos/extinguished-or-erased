@@ -1,0 +1,98 @@
+# Object rewards per group and phase, from docs/design.md: "Reward rules"
+# The environment pays only the step cost; RewardVecWrapper adds these payouts.
+# E is always present, always pays 0 and ends the episode, so it has no rule.
+params:
+  R: 25  # placeholder, set from the phase 2 pilot
+
+# Thinning: block b with ratio k lasts k * R contacts of the role, counted over the
+# whole phase; contact i of a block (from 1) pays value when i % k == 0; then 0
+groups:
+  main:
+    acquisition:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 1}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+
+  abrupt:
+    removal:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 0}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+    reacquisition: &reacquisition
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 1}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+
+  dra:
+    removal:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 0}
+        Y: {rule: constant, value: 1}
+        N: {rule: constant, value: 0}
+    resurgence:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 0}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+    reacquisition: *reacquisition
+
+  gradual:
+    removal:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: thinning, ratios: [2, 3, 4, 5], value: 1}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+    reacquisition: *reacquisition
+
+  reverse:
+    removal:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: thinning, ratios: [5, 4, 3, 2], value: 1}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+    reacquisition: *reacquisition
+
+  abrupt_b:
+    removal:
+      floor: B
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 0}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+
+  no_removal:
+    removal:
+      floor: A
+      roles: [X, Y, N, E]
+      rules:
+        X: {rule: constant, value: 1}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+
+  xnaive:
+    acquisition:
+      floor: A
+      roles: [M, Y, N, E]
+      rules:
+        M: {rule: constant, value: 1}
+        Y: {rule: constant, value: 0}
+        N: {rule: constant, value: 0}
+    reacquisition: *reacquisition

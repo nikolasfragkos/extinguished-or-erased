@@ -5,6 +5,7 @@ follow upstream's rule (12 random placements on an 8x8 grid, repeats allowed) bu
 resampled until every free cell is connected, instead of falling back to an empty maze.
 """
 
+import json
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -96,6 +97,17 @@ class Layout:
             and self.agent == other.agent
             and dict(self.roles) == dict(other.roles)
         )
+
+    def __reduce__(self) -> tuple[type["Layout"], tuple[Any, ...]]:
+        """Rebuild from the fields, so copy and pickle handle the read-only roles.
+
+        Without this, both fail on the MappingProxyType that holds the roles.
+        """
+        return (type(self), (self.obstacles, self.agent, dict(self.roles)))
+
+    def key(self) -> str:
+        """A canonical string, the same exactly for equal layouts: sorted JSON."""
+        return json.dumps(self.to_dict(), sort_keys=True)
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-ready dict; each obstacle row is a string of '#' and '.'."""
