@@ -39,9 +39,9 @@ Single-goal runs of `scripts/baseline_upstream.py` with Brown and Young's PPO se
 - Decision: DummyVecEnv with 3 jobs × 2 threads as standard; 6×1 only when 6 or more independent runs are queued.
 - Compute: 150–250M steps at about 535 steps/s is about 78–130 hours.
 
-## 2026-11-19: Reward rules and maze sets (B3, B4)
+## 2026-11-19: Reward rules, maze sets, evaluation and training
 
-`relapse.rewards` adds object rewards in a VecEnv wrapper from `configs/rewards.yaml`, and `scripts/make_maze_sets.py` generated the six fixed maze sets in `data/mazes/`; all 78 tests pass.
+`relapse.rewards` adds object rewards in a VecEnv wrapper from `configs/rewards.yaml`, and `scripts/make_maze_sets.py` generated the six fixed maze sets in `data/mazes/`. `relapse.evaluate` measures X-preference and competence, and `relapse.train` runs one phase per call from `configs/experiments/pilot.yaml`; all 96 tests pass.
 
 | Set | Mazes | Mean d | Mean path to E | Mean detour | Draws rejected |
 | --- | --- | --- | --- | --- | --- |
@@ -56,4 +56,5 @@ Single-goal runs of `scripts/baseline_upstream.py` with Brown and Young's PPO se
 - d is uniform among each layout's feasible values, not across a set (probe-main: d = 2, 3, 4, 5 in 30, 25, 19 and 26 mazes); rejected draws are redrawn whole, so the sets stay uniform over valid layouts.
 - Regenerating every set from its seed reproduces its SHA-256, and no layout appears in two sets.
 - Pitfall: SB3's `VecEnv.set_options` deep-copies its options, which failed on `Layout`'s read-only roles; `Layout` now pickles and has a canonical `key()`, which also settles the maze-set uniqueness check.
-- Open: R = 25 is a placeholder until the pilot sets it.
+- Evaluations run between rollouts, after the update, so a stop leaves the evaluated model as the saved one; they fall on 1,024-step boundaries (the first acquisition evaluation is at 100,352 steps).
+- Open: R = 25 and the 2M-step removal budget are placeholders until the pilot sets them.
