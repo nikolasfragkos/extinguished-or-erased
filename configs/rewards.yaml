@@ -2,7 +2,7 @@
 # The environment pays only the step cost; RewardVecWrapper adds these payouts.
 # E is always present, always pays 0 and ends the episode, so it has no rule.
 params:
-  R: 150  # provisional, from the abrupt pilot; see notebook
+  R: 150  # set by the phase 2 pilot; see docs/notebook.md, 2026-11-20
 
 # Thinning: block b with ratio k lasts k * R contacts of the role, counted over the
 # whole phase; contact i of a block (from 1) pays value when i % k == 0; then 0

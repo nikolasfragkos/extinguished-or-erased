@@ -12,7 +12,7 @@ This repository tests whether behaviour that further training removes from a dee
 extinguished-or-erased/
 ├── README.md  LICENSE (Apache-2.0)  NOTICE  pyproject.toml  requirements-lock.txt
 ├── docs/          design.md (this specification), notebook.md, benchmark.csv
-├── configs/       env.yaml, ppo.yaml, rewards.yaml, experiments/pilot.yaml
+├── configs/       env.yaml, ppo.yaml, rewards.yaml, experiments/pilot.yaml, experiments/main.yaml
 ├── data/mazes/    fixed maze sets as JSON (committed)
 ├── src/relapse/
 │   ├── upstream/      gridworld.py, maze_env.py (Brown and Young; import path changed only)
@@ -70,7 +70,7 @@ At 8 pixels per cell, a filled square object is 4×4 pixels (half-size = cell //
 
 X, Y and N are consumed rather than ending the episode. If X ended the episode, an agent could keep visiting it at zero reward just to stop paying step costs, and extinction would never be real.
 
-The floor colours of B and C may be made paler in phase 2 if acquisition does not transfer to them (transfer check below). Any change is recorded here and in the notebook.
+The phase 2 transfer check passed on all three pilot seeds (X-preference 0.527–0.793 on floor B, 0.78–0.81 on floor C), so the floor colours are unchanged.
 
 ## Agent
 
@@ -107,7 +107,7 @@ The environment pays only the step cost. A VecEnv wrapper (`RewardVecWrapper`) a
 
 Every removal group starts from a copy of its seed's acquired main agent. Renewal tests use no training and no rewards. Y pays 0 in every reacquisition, including the DRA copies, so all arms relearn under the same rules. The X-naive control sees M in X's place during its acquisition, so X is new to it at reacquisition: a conservative baseline for savings.
 
-**Thinning.** Block b with ratio k lasts k × R contacts; contact i of the block (counting from 1) pays +1 when i is a multiple of k. Gradual uses ratios 2, 3, 4, 5; reverse uses 5, 4, 3, 2. Both pay 4R of their first 14R contacts and nothing afterwards. Contacts are counted, not steps, because the agent chooses whether to meet X. R is set in the phase 2 pilot.
+**Thinning.** Block b with ratio k lasts k × R contacts; contact i of the block (counting from 1) pays +1 when i is a multiple of k. Gradual uses ratios 2, 3, 4, 5; reverse uses 5, 4, 3, 2. Both pay 4R of their first 14R contacts and nothing afterwards. Contacts are counted, not steps, because the agent chooses whether to meet X. R = 150, set in the phase 2 pilot: on seed 0 the 2,100-contact fade (600 paid) ended at 72,704 steps for gradual and 80,896 for reverse.
 
 Worked example, R = 3 (12 of the first 42 contacts pay):
 
@@ -123,14 +123,16 @@ Worked example, R = 3 (12 of the first 42 contacts pay):
 | Acquisition (main) | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 8M-step cap | 100k steps |
 | Acquisition (xnaive) | Yes | The same criterion with M as the target: the probe's target cell is drawn magenta | 100k steps |
 | Transfer check | No | One evaluation in B and in C; X-preference must reach ≥ 0.5, or renewal tests are uninformative | — |
-| Removal (all arms and no_removal) | Yes | A fixed budget: twice the steps the pilot's abrupt extinction needs (placeholder until phase 2) | 25k steps |
+| Removal (all arms and no_removal) | Yes | A fixed budget of 275,000 steps, the same for every arm: twice the slowest arm's extinction time in the phase 2 pilot (reverse, 125,952 steps), rounded up to a multiple of 25k | 25k steps |
 | Renewal | No | One evaluation per test floor | — |
 | Resurgence (dra) | Yes | A fixed budget, about 100k steps; the first checkpoint is the primary measure | 10k steps |
 | Reacquisition | Yes | X-preference ≥ 0.8 and exit rate ≥ 0.95, or the 8M-step cap; steps to criterion recorded | 50k steps |
 
 The intervals follow the baseline of 10 November: NatureCNN at 64×64 needs about 2.5–3M steps for a single goal. One evaluation plays up to 400 episodes (300 probe, 100 exit-only), up to 80,000 steps early in training, so acquisition is evaluated every 100k steps and steps to criterion are known to within 100k (50k for reacquisition). The caps follow the first acquisition run of 19 November: seed 0 met the criterion only at the final evaluation of a 5M cap, while still improving, so the caps were raised to 8M before seeds 1 and 2 ran.
 
-PPO trains in rollouts of 1,024 steps (4 environments × 256), so every evaluation falls on the first rollout boundary at or after its interval. A phase's last evaluation falls on the first boundary at or after its cap or budget (5,000,192 for a 5M cap, 8,000,512 for 8M) and counts toward the criterion.
+PPO trains in rollouts of 1,024 steps (4 environments × 256), so every evaluation falls on the first rollout boundary at or after its interval. A phase's last evaluation falls on the first boundary at or after its cap or budget (5,000,192 for a 5M cap, 8,000,512 for 8M, 275,456 for the 275,000-step removal budget) and counts toward the criterion.
+
+**Pilot and main study.** The pilot (`configs/experiments/pilot.yaml`: seeds 0–2, with a 2M-step placeholder removal budget) set R and the removal budget. The main study (`configs/experiments/main.yaml`: seeds 0–9, removal budget 275,000) writes to `runs/main/`. Main seeds 0–2 reuse the pilot's acquired agents (`runs/pilot/seed<S>/main/acquisition/model.zip`), whose protocol is unchanged; every later phase of those seeds is run again under `main.yaml`.
 
 The criterion uses probe-main and exit-only in the phase's floor. Removal counts as achieved at X-preference ≤ 0.1. Renewal tests are named by the contexts of acquisition, removal and test: AAB and AAC for the arms removed in A, ABA and ABC for abrupt_b. Tests that train run on separate copies, so no test contaminates another.
 
@@ -171,7 +173,7 @@ Each set is generated once from its seed and saved to `data/mazes/<name>.json` w
 
 Training loop:
 
-1. `configs/` supplies the environment settings (`env.yaml`), the reward rules (`rewards.yaml`), the PPO settings (`ppo.yaml`) and the experiment (`experiments/pilot.yaml`).
+1. `configs/` supplies the environment settings (`env.yaml`), the reward rules (`rewards.yaml`), the PPO settings (`ppo.yaml`) and the experiment (`experiments/pilot.yaml` for the pilot, `experiments/main.yaml` for the main study).
 2. Four `RelapseMaze` environments, each in a `TimeLimit(200)`, return a 64×64 image, the step cost of −0.1, and the roles touched this step.
 3. `RewardVecWrapper` adds the object rewards for the current group and phase and counts contacts globally.
 4. `VecMonitor`, the outermost wrapper, logs episode returns that include the object rewards.

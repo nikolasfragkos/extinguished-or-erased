@@ -1,0 +1,40 @@
+# Main study experiment, from docs/design.md: "Phases and stopping" and "Agent"
+# n_envs is part of the PPO setup and lives in configs/ppo.yaml
+seeds: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+vec_env: dummy          # docs/benchmark.csv: DummyVecEnv beats SubprocVecEnv
+torch_threads: 2        # 3 jobs x 2 threads per job
+
+evaluation:             # fixed evaluation seed, so every agent sees the same episodes
+  seed: 0
+  probe_set: probe-main
+  exit_set: exit-only
+
+criterion:              # both must hold at one evaluation; path ratio is only recorded
+  x_preference: 0.8
+  exit_rate: 0.95
+
+# stop: criterion runs until the criterion or the cap; stop: budget runs a fixed number
+# of steps. Every phase is evaluated at step 0 and every eval_every steps.
+# keep_checkpoints: latest_and_final keeps one checkpoint, overwritten at each
+# evaluation; all also keeps a copy per evaluation in checkpoints/<steps>/
+phases:
+  acquisition:
+    stop: criterion
+    cap: 8000000
+    eval_every: 100000
+    keep_checkpoints: latest_and_final
+  removal:
+    stop: budget
+    budget: 275000      # twice the slowest pilot arm (reverse, 125,952 steps), rounded up to 25k
+    eval_every: 25000
+    keep_checkpoints: latest_and_final
+  resurgence:
+    stop: budget
+    budget: 100000
+    eval_every: 10000
+    keep_checkpoints: all  # the first checkpoint is the primary measure
+  reacquisition:
+    stop: criterion
+    cap: 8000000
+    eval_every: 50000
+    keep_checkpoints: latest_and_final

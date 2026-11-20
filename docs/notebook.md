@@ -81,3 +81,34 @@ Seed 0's main acquisition (`runs/pilot/seed0/main/acquisition/`) met the criteri
 - Decision (D13): acquisition and reacquisition caps raised from 5M to 8M steps, criterion unchanged; seed 0 met it only at the 5M cap's final evaluation while still improving, so a slightly slower seed would hit the cap. Decided before seeds 1 and 2 run.
 - Path ratio is now recorded only; the design's pass condition of at most 1.2 is removed (the baseline reached 1.44, seed 0 1.21).
 - Open: floor B transfer is close to 0.5; check seeds 1 and 2 (X green and blue) and the renders before deciding whether B should be paler.
+
+## 2026-11-20: Phase 2 pilot: R, removal budget and go/no-go
+
+Seeds 1 and 2 acquired under the 8M cap, and all three seeds passed the transfer check. Seed 0 ran every removal arm with the 2M-step placeholder budget, and seeds 1 and 2 ran abrupt removal; DRA and abrupt_b were stopped once their first 375,808 steps had been read. Every number below is from the runs' `eval.csv`, `rollout.csv` and `reward_state.json`, or from `relapse.evaluate`.
+
+| Seed | Criterion met at | X-preference, exit rate | Evaluation seed 1 | Floor B | Floor C |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 5,000,192 | 0.823, 0.98 | 0.817 | 0.527 (0.543 with evaluation seed 1) | 0.78 |
+| 1 | 5,600,256 | 0.81, 0.99 | 0.813 | 0.780 | 0.790 |
+| 2 | 4,000,768 | 0.81, 0.97 | 0.833 | 0.793 | 0.810 |
+
+| Removal | Seed | Fade ended (contact 2,100) | First X-preference ≤ 0.1 |
+| --- | --- | --- | --- |
+| abrupt | 0 | — | 100,352 |
+| abrupt | 1 | — | 75,776 |
+| abrupt | 2 | — | 100,352 (exactly 0.1: 38 X-first, 8 N-first of 300) |
+| gradual, R = 150 | 0 | 72,704 | 100,352 |
+| reverse, R = 150 | 0 | 80,896 | 125,952 |
+| dra | 0 | — | 75,776 (0.113 at 100,352, then ≤ 0.1 from 125,952 on) |
+| abrupt_b, floor B | 0 | — | 75,776 |
+
+- Both thinning schedules paid exactly 600 of their first 2,100 X contacts, and the paid counts per 25k steps match the block arithmetic.
+- Reverse's X-preference rose from 0.267 at 50,176 steps to 0.353 at 75,776 while every 3rd, then every 2nd contact paid; gradual was at 0.15 when its fade ended. Gradual reached 0.1 at the same evaluation as abrupt: no sign of a partial reinforcement extinction effect.
+- In DRA the agent switched to Y: P(Y first) rose from 0.01 to 0.76 by 375,808 steps, and in training Y contacts rose from 303 to about 1,000 per 25k steps while X contacts fell from 637 to about 300.
+- abrupt_b's first evaluation repeated the transfer check exactly (0.527 on B); seed 0's exit rate on B before any training there was 0.88.
+- The five runs that used the full 2M budget ended at X-preference −0.013 to 0.01, with P(none first) 0.94–0.96.
+- Decision (D14): R = 150. Both fades ended within the 50k–150k steps set before the runs were read.
+- Decision (D15): the removal budget is 275,000 steps for every arm and the no-removal control: twice the slowest arm's extinction time (reverse, 125,952), rounded up to a multiple of 25k. The last evaluation falls at 275,456.
+- Decision (D21): go. All three seeds met the acquisition criterion, abrupt extinction reached ≤ 0.1 by 100,352 steps, and transfer was at least 0.5 on B and C; the floor colours stay as they are.
+- Decision (D20): the main study runs from `configs/experiments/main.yaml` into `runs/main/`. Main seeds 0–2 reuse the pilot's acquired agents, and `pilot.yaml` keeps the placeholder it ran with.
+- Open: the analysis plan, with thresholds stated as counts of the 300 probe episodes, is committed before any run that measures relapse. Seed 0's X-naive acquisition is running.
