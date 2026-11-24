@@ -16,6 +16,7 @@ import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -75,8 +76,15 @@ class Criterion:
     x_preference: float
     exit_rate: float
 
-    def met(self, x_pref: float, exit_rate: float) -> bool:
-        return x_pref >= self.x_preference and exit_rate >= self.exit_rate
+    def met(self, x_net: int, episodes: int, exits: int, exit_episodes: int) -> bool:
+        """Compare counts as exact fractions, so 240 of 300 net meets 0.8.
+
+        x_net is X-first minus N-first over the probe episodes. The thresholds go
+        through their decimal strings, so 0.8 is exactly 4/5.
+        """
+        x_pref_ok = Fraction(x_net, episodes) >= Fraction(str(self.x_preference))
+        exits_ok = Fraction(exits, exit_episodes) >= Fraction(str(self.exit_rate))
+        return x_pref_ok and exits_ok
 
 
 @dataclass(frozen=True)
@@ -299,7 +307,8 @@ class PhaseCallback(BaseCallback):
         comp = competence(self.model, ev.exit_mazes, ev.floor, seed=ev.seed)
         seconds = time.perf_counter() - start
         self.eval_seconds += seconds
-        met = self.criterion.met(pref.x_preference, comp.exit_rate)
+        x_net = pref.counts["X"] - pref.counts["N"]
+        met = self.criterion.met(x_net, pref.episodes, comp.exits, comp.episodes)
         self.eval_log.write(
             {
                 "steps": self.num_timesteps,

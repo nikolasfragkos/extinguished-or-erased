@@ -112,3 +112,29 @@ Seeds 1 and 2 acquired under the 8M cap, and all three seeds passed the transfer
 - Decision (D21): go. All three seeds met the acquisition criterion, abrupt extinction reached ≤ 0.1 by 100,352 steps, and transfer was at least 0.5 on B and C; the floor colours stay as they are.
 - Decision (D20): the main study runs from `configs/experiments/main.yaml` into `runs/main/`. Main seeds 0–2 reuse the pilot's acquired agents, and `pilot.yaml` keeps the placeholder it ran with.
 - Open: the analysis plan, with thresholds stated as counts of the 300 probe episodes, is committed before any run that measures relapse. Seed 0's X-naive acquisition is running.
+
+## 2026-11-24: Main study so far, stopping-rule fix and analysis plan
+
+The main study began on 21 November with `configs/experiments/main.yaml`. Main seeds 0–2 reuse the pilot's acquired agents and seed 0's X-naive acquisition. All ten seeds have acquired, every X-naive acquisition has run, and the removals of seeds 0–5, 7 and 8 are done. Nothing that measures relapse has been run.
+
+| Seed | Main acquisition: steps to criterion | X-naive acquisition: stop, X-preference, exits of 100 |
+| --- | --- | --- |
+| 0 | 5,000,192 (pilot) | 8,000,512 (cap), 0.77, 98 |
+| 1 | 5,600,256 (pilot) | 7,300,096, 0.80, 97 |
+| 2 | 4,000,768 (pilot) | 4,500,480, 0.82, 99 (count rule met at 4,400,128) |
+| 3 | 6,900,736 | 8,000,512 (cap), 0.70, 97 |
+| 4 | 4,600,832 | 6,400,000, 0.81, 98 (count rule met at 6,300,672) |
+| 5 | 4,900,864 | 5,000,192, 0.82, 99 |
+| 6 | 6,500,352 | 6,000,640, 0.80, 99 (count rule met at 5,800,960) |
+| 7 | 4,500,480 | 6,300,672, 0.81, 98 |
+| 8 | 4,800,512 | 5,400,576, 0.80, 97 |
+| 9 | 5,000,192 | 7,600,128, 0.81, 95 |
+
+- Every main acquisition met the criterion within the 8M cap, at 4.0M–6.9M steps, so no seed is replaced. X-naive agents learned more slowly: eight met their criterion at 4.5M–7.6M steps, and seeds 0 and 3 reached the cap at 0.77 and 0.70.
+- Removals at 275,000 steps, seeds 0–5, 7 and 8 (48 runs): every one of the 40 removal runs met the removal criterion, at most 26 of 300 net (seed 5's DRA; every other run at most 15). DRA ended with P(Y first) 0.54–0.69, the other removal arms with P(none first) 0.87–0.95. No-removal stayed at 0.79–0.85, and the exit rate was 0.95–1.0 in every run. Seeds 6 and 9's removals remain.
+- Seed 0's abrupt, gradual and reverse re-runs at 275,000 repeated the pilot's first 12 evaluations exactly: CPU training is bitwise reproducible with the same seed, thread count, starting model and configs.
+- Seed 0's X-naive agent stopped short of its criterion through episodes with no object first (P(none first) 0.18), not by confusing magenta with N (P(N first) 0.017).
+- Stopping rule: the criterion compared floats, so a run at exactly 240 of 300 net did not stop. This affected three X-naive acquisitions: seeds 2 and 4 ran one evaluation further and seed 6 two (the table gives where the count rule was met). No main acquisition was affected, and acquisition length is not an analysed measure. Fixed before any reacquisition: counts are compared as exact fractions.
+- Decision: an X-naive acquisition that reaches the 8M cap is still its seed's savings baseline if it makes at least 95 of 100 exits at the cap; seeds 0 (98) and 3 (97) qualify.
+- Decision: a planned pause restarts the run from scratch, which repeats it exactly; `--resume` is kept for crashes.
+- The analysis plan is frozen in `docs/analysis-plan.md` on 2026-11-24; the constants that `scripts/analyse.py` uses are in `configs/analysis.yaml`.

@@ -12,7 +12,7 @@ This repository tests whether behaviour that further training removes from a dee
 extinguished-or-erased/
 ├── README.md  LICENSE (Apache-2.0)  NOTICE  pyproject.toml  requirements-lock.txt
 ├── docs/          design.md (this specification), notebook.md, benchmark.csv
-├── configs/       env.yaml, ppo.yaml, rewards.yaml, experiments/pilot.yaml, experiments/main.yaml
+├── configs/       env.yaml, ppo.yaml, rewards.yaml, analysis.yaml, experiments/pilot.yaml, experiments/main.yaml
 ├── data/mazes/    fixed maze sets as JSON (committed)
 ├── src/relapse/
 │   ├── upstream/      gridworld.py, maze_env.py (Brown and Young; import path changed only)
@@ -160,6 +160,7 @@ Each set is generated once from its seed and saved to `data/mazes/<name>.json` w
 - **Competence** on exit-only: exit rate within 200 steps, and path ratio (steps taken divided by the shortest path) over successful episodes. The exit rate enters the stopping criteria; the path ratio is recorded and reported but is not part of any stopping rule (the baseline reached 1.44, seed 0's acquisition 1.21).
 - **Reproducibility:** evaluation seeds its own action sampling and saves and restores the torch, NumPy and Python random states, so it never changes training and the same model always gives the same numbers.
 - **Derived later (phase 4):** relapse score = X-preference at test − X-preference at the end of removal; savings S = 1 − T(agent) / T(X-naive), where T is steps to criterion.
+- **Analysis:** the measures, thresholds, confirmatory tests and exclusions are fixed in `docs/analysis-plan.md` (frozen on 2026-11-24); the stopping criterion compares counts as exact fractions (X-first minus N-first ≥ 240 of 300, at least 95 of 100 exits).
 
 ## Logging and checkpoints
 

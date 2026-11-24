@@ -1,0 +1,10 @@
+# Analysis settings, from docs/analysis-plan.md; only scripts/analyse.py reads this file
+removal_max_net: 30             # removal achieved: X-first - N-first <= 30 of the 300 probe episodes
+min_seeds: 7                    # fewest complete seeds the confirmatory tests run with
+target_seeds: 10                # the tests use the first 10 complete seeds
+alpha: 0.05                     # family-wise level of the four Holm-corrected tests
+bootstrap_resamples: 10000      # resamples of seeds per 95% percentile interval
+bootstrap_seed: 0               # numpy default_rng seed of every bootstrap
+resurgence_eval_steps: 10240    # the first resurgence evaluation after step 0
+censored_steps: 8000512         # T of a reacquisition that reaches the 8M cap
+ceiling_min_x_preference: 0.1   # ceiling_share is left empty at or below this no-removal X-preference
