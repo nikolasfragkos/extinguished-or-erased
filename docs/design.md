@@ -23,7 +23,7 @@ extinguished-or-erased/
 │   ├── train.py       phase runner, command line
 │   ├── callbacks.py   logging, evaluation, stopping, checkpoints
 │   └── seeding.py     derive_seed
-├── scripts/       baseline_upstream.py, benchmark.py, explore.py, make_maze_sets.py, render_examples.py
+├── scripts/       baseline_upstream.py, benchmark.py, explore.py, make_figures.py, make_maze_sets.py, render_examples.py
 ├── tests/         local only, never pushed; no CI
 └── runs/          outputs, ignored by git
 ```

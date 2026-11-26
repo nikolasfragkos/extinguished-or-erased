@@ -210,3 +210,22 @@ The main runs under `configs/experiments/main.yaml` and the analysis plan frozen
 - Every X-naive agent had a head start (X-first minus N-first at step 0), largest for blue X (187–247), then red (67–195), then green (84–132). Every removed arm reacquired, in 150,528–750,592 steps.
 - Transfer of the acquired agents of seeds 3–9 to floors B and C is from `runs/transfer.log`, as X-preference; it is descriptive only, as the plan has no exclusion for it.
 - Reading against the frozen decision table: closest to H1 (erased), qualified by the small, consistent renewal and by the X-naive baseline's head start, so the behavioural tests do not separate "erased" from "suppressed below what these tests detect"; the phase 5 probes and ablations carry that question.
+
+## 2026-11-27: Phase 4: figures, exploratory analyses and post-hoc checks
+
+`scripts/analyse.py report` was re-run at ea3ab8e, and its output is identical to phase 3's report.
+
+| First touch, DRA resurgence | Step 0 | 10,240 | 100,352 |
+| --- | --- | --- | --- |
+| Y-first | 0.629 | 0.301 | 0.049 |
+| None-first | 0.310 | 0.625 | 0.893 |
+| X-first | 0.041 | 0.054 | 0.033 |
+
+- `scripts/make_figures.py` draws six figures from `runs/analysis/*.csv` and the runs' `eval.csv` files. Every printed estimate equals the report's, and fonts embed as TrueType (STIXGeneral).
+- `scripts/explore.py` writes the plan's exploratory tables and the post-hoc ones to `runs/analysis/exploratory/`. With seed 3 included, it reproduces the four confirmatory p-values.
+- Decision (D25), 27 November: the X-naive head-start analysis (with hidden-X evaluations) and the floor-B tests without seed 3 are post hoc. They use the plan's own estimators and tests and get no verdict. The seed-3 check drops seed 3 only from P1, P3a and P3b, because transfer to B bears only on tests on B. This is not a deviation: no confirmatory measure, test, exclusion or seed set changes.
+- Without seed 3 in the floor-B tests: P1 mean +9.1 of 300, p = 5/512, Holm 0.039; P3a p = 203/256, Holm 0.793; P3b p = 27/512, Holm 0.158; P2 unchanged (ten seeds), Holm 0.158. The confirmatory verdict stays "not supported".
+- Ceiling share: at most 0.055 (reverse AAB); abrupt AAB 0.027, interval −0.007 to 0.055.
+- Hidden X (X-naive acquisition models, floor A): 275–287 of 300 probes touch nothing first, Y-first 5–13, N-first 6–15. The head start comes from X itself.
+- Positive savings occur only on seeds 0 and 3, whose X-naive acquisitions reached the 8M cap (X-preference 0.77 and 0.70 with magenta). Their X-naive reacquisitions were the two slowest (750,592 and 1,050,624 steps).
+- Reacquisition: removed agents rose 0.55–0.59 in X-preference by the first evaluation (50,176 steps); the X-naive agents rose 0.25 from a higher start.
