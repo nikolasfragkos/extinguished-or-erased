@@ -447,6 +447,19 @@ def _reacquisitions(
                 f"seed {seed} {group}: reacquisition reached the cap at "
                 f"{run.metadata['steps']} steps; T = {steps}, censored"
             )
+    naive_t = result.reacquisition.get((seed, XNAIVE), {}).get("T")
+    # D24 (docs/notebook.md): T(X-naive) = 0 leaves savings undefined for the seed
+    if naive is not None and naive_t == 0:
+        row = load_run(main_dir(runs_dir, seed, XNAIVE, "reacquisition")).evals[0]
+        probe = probe_from_counts(row)
+        result.baseline_ok[seed] = False
+        result.notes.append(
+            f"seed {seed}: X-naive reacquisition met the criterion at step 0, "
+            f"before any reward for X (X-first {probe.counts['X']}, N-first "
+            f"{probe.counts['N']} of {probe.episodes}, {row['exits']} exits); "
+            "savings undefined, seed left out of the savings analysis "
+            "(D24, deviation)"
+        )
 
 
 def _savings(result: Analysis, seed: int) -> None:

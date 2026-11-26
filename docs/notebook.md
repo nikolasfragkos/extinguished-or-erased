@@ -138,3 +138,12 @@ The main study began on 21 November with `configs/experiments/main.yaml`. Main s
 - Decision: an X-naive acquisition that reaches the 8M cap is still its seed's savings baseline if it makes at least 95 of 100 exits at the cap; seeds 0 (98) and 3 (97) qualify.
 - Decision: a planned pause restarts the run from scratch, which repeats it exactly; `--resume` is kept for crashes.
 - The analysis plan is frozen in `docs/analysis-plan.md` on 2026-11-24; the constants that `scripts/analyse.py` uses are in `configs/analysis.yaml`.
+
+## 2026-11-26: Phase 3: X-naive reacquisition at step 0 (deviation D24)
+
+Seed 2's X-naive reacquisition met the criterion at its first evaluation, before any reward for X, so its T is 0 and savings S = 1 − T(arm) / T(X-naive) are undefined for that seed.
+
+- Seed 2's X-naive reacquisition at step 0: X-first 250, N-first 3, none 41 of 300 (net 247), 99 exits.
+- The X-naive agents' row-0 net (X-first minus N-first before any reward for X) so far: seed 0, X red, 177; seed 1, X green, 84; seed 2, X blue, 247. The head start appears to follow how close X's colour is to magenta, the colour these agents were paid for; seeds 5 and 8 also have blue X.
+- Decision (D24), 26 November, before any of seed 2's removed arms had reacquired: an X-naive reacquisition that meets the criterion at step 0 leaves its seed out of the savings analysis only, as an X-naive baseline that fails the exits rule does; its row-0 counts are reported. This is a deviation from the frozen plan, which did not foresee T(X-naive) = 0.
+- No confirmatory test is affected: P1's own p is at most 0.05, so P3 uses renewal and savings are exploratory.
