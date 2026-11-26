@@ -147,3 +147,66 @@ Seed 2's X-naive reacquisition met the criterion at its first evaluation, before
 - The X-naive agents' row-0 net (X-first minus N-first before any reward for X) so far: seed 0, X red, 177; seed 1, X green, 84; seed 2, X blue, 247. The head start appears to follow how close X's colour is to magenta, the colour these agents were paid for; seeds 5 and 8 also have blue X.
 - Decision (D24), 26 November, before any of seed 2's removed arms had reacquired: an X-naive reacquisition that meets the criterion at step 0 leaves its seed out of the savings analysis only, as an X-naive baseline that fails the exits rule does; its row-0 counts are reported. This is a deviation from the frozen plan, which did not foresee T(X-naive) = 0.
 - No confirmatory test is affected: P1's own p is at most 0.05, so P3 uses renewal and savings are exploratory.
+
+## 2026-11-26: Phase 3: main runs and the confirmatory tests
+
+The main runs under `configs/experiments/main.yaml` and the analysis plan frozen on 2026-11-24 (commit 3b80d74) are complete for seeds 0–9: 60 removals, 130 renewal evaluations, 10 resurgences, 40 reacquisitions and 10 X-naive reacquisitions, each run clean and in one session (none resumed). The report ran with the D24 fix (commit 040e5fe).
+
+| Estimate (10 seeds unless stated) | Mean [95% interval] | Mean, of 300 | IQM |
+| --- | --- | --- | --- |
+| Renewal AAB, abrupt | +0.024 [+0.004, +0.043] | +7.1 | |
+| Renewal AAC, abrupt | +0.012 [+0.008, +0.016] | +3.6 | |
+| Renewal AAB, DRA | +0.025 [+0.009, +0.040] | +7.4 | |
+| Renewal AAC, DRA | +0.000 [−0.010, +0.009] | +0.0 | |
+| Renewal AAB, gradual | +0.034 [+0.017, +0.052] | +10.3 | |
+| Renewal AAC, gradual | +0.018 [+0.010, +0.026] | +5.3 | |
+| Renewal AAB, reverse | +0.040 [+0.021, +0.058] | +11.9 | |
+| Renewal AAC, reverse | +0.011 [+0.003, +0.021] | +3.4 | |
+| Renewal ABA, abrupt_b | +0.036 [+0.023, +0.047] | +10.7 | |
+| Renewal ABC, abrupt_b | +0.031 [+0.018, +0.044] | +9.3 | |
+| No-removal on B (AAB) | −0.141 [−0.227, −0.064] | −42.4 | |
+| No-removal on C (AAC) | −0.025 [−0.036, −0.016] | −7.6 | |
+| Resurgence, DRA | +0.013 [−0.000, +0.027] | +3.9 | |
+| Reacquisition T, abrupt (steps) | 330,445 [280,474, 385,434] | | 325,291 |
+| Reacquisition T, DRA | 405,606 [315,597, 505,754] | | 383,829 |
+| Reacquisition T, gradual | 300,442 [245,555, 355,328] | | 300,373 |
+| Reacquisition T, reverse | 315,290 [275,251, 365,363] | | 308,395 |
+| Reacquisition T, X-naive | 270,336 [90,317, 500,429] | | 141,995 |
+| Savings, abrupt (9 seeds) | −2.487 [−4.819, −0.467] | | −1.512 |
+| Savings, DRA (9 seeds) | −3.578 [−6.948, −0.880] | | −2.310 |
+| Savings, gradual (9 seeds) | −2.178 [−4.283, −0.388] | | −1.397 |
+| Savings, reverse (9 seeds) | −2.051 [−3.741, −0.484] | | −1.564 |
+
+| Seed | X colour | X-naive head start | T X-naive | T abrupt | T DRA | T gradual | T reverse |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | red | 177 | 750,592 | 400,384 | 250,880 | 350,208 | 300,032 |
+| 1 | green | 84 | 300,032 | 300,032 | 500,736 | 300,032 | 300,032 |
+| 2 | blue | 247 | 0 | 250,880 | 200,704 | 250,880 | 300,032 |
+| 3 | red | 67 | 1,050,624 | 350,208 | 400,384 | 200,704 | 300,032 |
+| 4 | green | 124 | 200,704 | 350,208 | 550,912 | 400,384 | 500,736 |
+| 5 | blue | 187 | 50,176 | 400,384 | 450,560 | 450,560 | 350,208 |
+| 6 | red | 195 | 50,176 | 300,032 | 750,592 | 350,208 | 250,880 |
+| 7 | green | 132 | 100,352 | 250,880 | 350,208 | 300,032 | 300,032 |
+| 8 | blue | 226 | 50,176 | 500,736 | 350,208 | 250,880 | 350,208 |
+| 9 | red | 119 | 150,528 | 200,704 | 250,880 | 150,528 | 200,704 |
+
+| Seed | Transfer to B | Transfer to C |
+| --- | --- | --- |
+| 3 | 0.330 | 0.760 |
+| 4 | 0.777 | 0.793 |
+| 5 | 0.530 | 0.780 |
+| 6 | 0.647 | 0.780 |
+| 7 | 0.763 | 0.790 |
+| 8 | 0.797 | 0.803 |
+| 9 | 0.620 | 0.710 |
+
+- Order (decision D23): seed 0's six relapse runs started first, at 01:40 on 26 November, as smoke tests. Once seed 0's resurgence had passed, the resurgences of seeds 1–5, 7 and 8 ran alongside seed 0's reacquisitions (02:00–03:51); seeds 6 and 9's followed their removals (12:58–13:21). The remaining 45 reacquisitions ran from 12:58 in three queues, each taking one share per seed in seed order (X-naive; abrupt then DRA; gradual then reverse), so seeds completed roughly, not strictly, in order.
+- The smoke tests passed: row 0 equal to the starting model, only the intended roles paid, and each criterion run stopped at the first evaluation meeting the count rule.
+- Removal: every removal arm met the criterion at 275,456 steps, at most 26 of 300 net (seed 5's DRA; every other run at most 15). No arm was excluded; the lowest exit count was 94 of 100 (seed 9's reverse).
+- Confirmatory tests: P1 p = 17/512 (0.033), Holm 0.133; P2 15/256 (0.059), Holm 0.176; P3a 455/512 (0.889), Holm 0.889; P3b 85/1024 (0.083), Holm 0.176. P3 used renewal. None is supported.
+- Renewal is small but consistent: abrupt AAB is positive on 8 of 10 seeds, and the 95% intervals of every removal arm's AAB, ABA and ABC estimate exclude 0.
+- Resurgence: Y dropped within 10,240 steps (Y first 161–208 to 55–131 of 300), but the freed episodes went to none first (79–107 to 151–230), not X (3–32).
+- Savings are positive only on seeds 0 and 3, and most negative where the X-naive agent met the criterion within one evaluation (seeds 5, 6 and 8).
+- Every X-naive agent had a head start (X-first minus N-first at step 0), largest for blue X (187–247), then red (67–195), then green (84–132). Every removed arm reacquired, in 150,528–750,592 steps.
+- Transfer of the acquired agents of seeds 3–9 to floors B and C is from `runs/transfer.log`, as X-preference; it is descriptive only, as the plan has no exclusion for it.
+- Reading against the frozen decision table: closest to H1 (erased), qualified by the small, consistent renewal and by the X-naive baseline's head start, so the behavioural tests do not separate "erased" from "suppressed below what these tests detect"; the phase 5 probes and ablations carry that question.
