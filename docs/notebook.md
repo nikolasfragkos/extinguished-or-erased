@@ -265,3 +265,14 @@ Phase 5's probes and ablation are fixed here, before any activation is recorded,
 - Context check: the handover's condition for the H1 row, not the frozen plan's, reported as exploratory beside it. If trained and init both reach 0.99, it reads "visible, at ceiling".
 - Only if abrupt shows active suppression: the targeted units' X response on floor B against floor A, and through seed 1's abrupt relearning.
 - Not a deviation: no confirmatory measure, test, exclusion or seed set changes. Any later change to this spec is logged here with its date and reason.
+
+## 2026-12-13: Phase 5 analysis spec, clarifications (D28)
+
+Five points the spec left open are settled here on the same day, before any activation was recorded and before any phase 5 code existed.
+
+- Direction: the probe contrast's one-sided p tests whether abrupt's 512-layer X-probe accuracy is below no_removal's (the mean of abrupt minus no_removal below 0). The ablation and context contrasts test whether their mean is above 0.
+- Above and below: in every outcome, "above" or "below" 0 means the 95% bootstrap interval of the paired difference lies entirely there, never the mean alone. "Abrupt above init" means the interval of abrupt minus init is above 0. The positive control passes if, in the acquired models, the interval of the targeted change minus the mean random change is below 0.
+- Context condition, in full: the project plan of 28 October counted a null renewal as H1 only if the 512-unit layer's context probe beats the init network. The frozen plan's H1 row does not contain it, so the check is reported as exploratory beside that row and changes no verdict.
+- Random sets: the generator is numpy's `default_rng([seed, arm, size])`, with arms numbered abrupt 0, dra 1, gradual 2, reverse 3, abrupt_b 4, and 5 for the acquired model of the positive control.
+- Init check: a rebuilt init passes only if its X-, Y-, N- and none-first counts on probe-main, its exits on exit-only and its path ratio, all at evaluation seed 0 on floor A, equal row 0 of its acquisition `eval.csv`, the path ratio to the precision `eval.csv` records. It must also match no other seed's row 0.
+- Untrained networks score alike (X-first 73–76 and none-first 60–63 of 300 over the ten seeds), so the path ratio carries most of the init check.
