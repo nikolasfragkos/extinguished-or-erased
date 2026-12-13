@@ -238,3 +238,30 @@ The behaviour clips show one seed on three fixed mazes. Their reacquisition chec
 - The seed and mazes were fixed by rule before any clip was watched. The rule: the seed whose abrupt AAB score is nearest the median of the ten (6.5 of 300) and whose transfer to B and C is at least 0.5, the lower seed on a tie. Seeds 1 (+5) and 6 (+8) tie; seed 1 transfers at 0.780 and 0.790.
 - Decision (D27), 27 November: reacquisitions kept only their latest and final model, so seed 1's four reacquisitions are re-run from `configs/experiments/clips.yaml` into `runs/clips/` with every checkpoint kept.
 - Each re-run's `eval.csv` must equal the original row for row, apart from the timing columns `wall_clock_s` and `eval_s`. The re-runs are never analysed.
+
+## 2026-12-13: Phase 5 analysis spec (D28, D29)
+
+Phase 5's probes and ablation are fixed here, before any activation is recorded, and are exploratory, as the frozen plan lists them: no confirmatory test, no Holm correction and no change to any verdict.
+
+- Decision (D28), 13 December: this spec. It covers seeds 0–9, all ten, because D24 leaves seed 2 out of savings only.
+- Models, 15 per seed: init; acquired (seeds 0–2: the pilot's); the end of removal of abrupt, dra, gradual, reverse, abrupt_b and no_removal; dra's resurgence checkpoints at 10,240 and 100,352 steps; the reacquisition model of each arm removed in A; the X-naive acquisition model (seed 0: the pilot's).
+- Init is rebuilt with `derive_seed(seed, "main", "acquisition")` and used only if its probe-main counts at evaluation seed 0 equal row 0 of its acquisition `eval.csv`.
+- Decision (D29), 13 December: seed 1's reacquisition checkpoints in `runs/clips/` are also used, descriptively only (no interval, no test). This narrows D27's "never analysed". The re-runs matched the originals row for row and reached the same T, so they are the original runs' models. There are 7 checkpoints each for abrupt, gradual and reverse and 11 for dra: 24 besides the removal and reacquired models.
+- Inputs: the first observation (before any move) of every maze in probe-train, probe-test and ablation-rank, in its three colour rotations as `evaluate.rotate_roles` plays them, with the seed's colours. No episode is played. Probe images: all shown on floors A, B and C; X hidden and N hidden on floor A.
+- Layers: conv1, conv2, conv3 and the 512-unit layer, each after its ReLU, flattened, not pooled.
+- Probes: L2 logistic regression, C = 1, features standardised with probe-train's means and spreads, fitted on probe-train and scored on probe-test by accuracy and log-loss; identical for every layer, model and seed.
+- The three probes: X presence (all shown against X hidden, A); N presence (all shown against N hidden, A), the reference for a colour never paid; context (A, B, C).
+- X response: in the 512-unit layer, the mean over probe-test of the activation with X shown minus with X hidden. Reported as its length relative to N's and its cosine with the same seed's acquired vector.
+- Ablation ranking: each 512-layer unit's X response at the end of removal minus at acquisition, on ablation-rank in the removal floor.
+- Ablation: zero the top 5, 26 or 51 units (1, 5, 10%), and 10 random sets of each size drawn from all 512 units by a generator seeded with (seed, arm, size). Models: abrupt, dra, gradual and reverse (floor A) and abrupt_b (floor B).
+- Ablation measures, at evaluation seed 0 in the removal floor: X-, Y-, N- and none-first of 300 on ablation-test; exits of 100 and path ratio on exit-only. The reference is the unablated model on the same sets.
+- Positive control: each acquired model, units ranked by their X response, same sizes and random sets.
+- Estimates: the plan's (mean over seeds, 95% percentile bootstrap with 10,000 resamples and generator seed 0, IQM), paired within seeds. Each primary contrast below also gets an uncorrected one-sided sign-flip p.
+- Primary contrast, probe: 512-layer X-probe accuracy, abrupt's end of removal minus no_removal's.
+- Primary contrast, ablation: abrupt at 26 units, the change in X-preference with the targeted units zeroed minus the mean change over the random sets.
+- Primary contrast, context: 512-layer context accuracy of the acquired and each end-of-removal model, minus init.
+- Probe outcomes: X kept if the primary interval reaches 0 or above and abrupt is above init; X weakened if the interval is below 0 and abrupt is still above init; X lost if abrupt is not above init.
+- Ablation outcomes: active suppression if the primary interval is above 0, the targeted ablation's mean X-first minus N-first is above 30 of 300 (the plan's removal threshold) and mean exits are at least 90 of 100; weak suppression if the interval is above 0 but the net is at most 30; none found if the interval reaches 0, informative only if the positive control lowers X-preference more than random units; navigation broken if mean exits are below 90, so no claim.
+- Context check: the handover's condition for the H1 row, not the frozen plan's, reported as exploratory beside it. If trained and init both reach 0.99, it reads "visible, at ceiling".
+- Only if abrupt shows active suppression: the targeted units' X response on floor B against floor A, and through seed 1's abrupt relearning.
+- Not a deviation: no confirmatory measure, test, exclusion or seed set changes. Any later change to this spec is logged here with its date and reason.
