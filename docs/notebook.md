@@ -229,3 +229,12 @@ The main runs under `configs/experiments/main.yaml` and the analysis plan frozen
 - Hidden X (X-naive acquisition models, floor A): 275–287 of 300 probes touch nothing first, Y-first 5–13, N-first 6–15. The head start comes from X itself.
 - Positive savings occur only on seeds 0 and 3, whose X-naive acquisitions reached the 8M cap (X-preference 0.77 and 0.70 with magenta). Their X-naive reacquisitions were the two slowest (750,592 and 1,050,624 steps).
 - Reacquisition: removed agents rose 0.55–0.59 in X-preference by the first evaluation (50,176 steps); the X-naive agents rose 0.25 from a higher start.
+
+## 2026-12-13: Behaviour clips: seed, mazes and checkpoints (D26, D27)
+
+The behaviour clips show one seed on three fixed mazes. Their reacquisition checkpoints come from a re-run, because the main runs did not keep them.
+
+- Decision (D26), 27 November: the clips use seed 1 and probe-main mazes 0–2, colours as saved. Each maze is played with the seed of its first evaluation episode (episodes 0, 3 and 6, since `evaluate.py` seeds episode index × 3 + run).
+- The seed and mazes were fixed by rule before any clip was watched. The rule: the seed whose abrupt AAB score is nearest the median of the ten (6.5 of 300) and whose transfer to B and C is at least 0.5, the lower seed on a tie. Seeds 1 (+5) and 6 (+8) tie; seed 1 transfers at 0.780 and 0.790.
+- Decision (D27), 27 November: reacquisitions kept only their latest and final model, so seed 1's four reacquisitions are re-run from `configs/experiments/clips.yaml` into `runs/clips/` with every checkpoint kept.
+- Each re-run's `eval.csv` must equal the original row for row, apart from the timing columns `wall_clock_s` and `eval_s`. The re-runs are never analysed.

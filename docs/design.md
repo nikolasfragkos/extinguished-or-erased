@@ -12,7 +12,7 @@ This repository tests whether behaviour that further training removes from a dee
 extinguished-or-erased/
 ├── README.md  LICENSE (Apache-2.0)  NOTICE  pyproject.toml  requirements-lock.txt
 ├── docs/          design.md (this specification), notebook.md, benchmark.csv
-├── configs/       env.yaml, ppo.yaml, rewards.yaml, analysis.yaml, experiments/pilot.yaml, experiments/main.yaml
+├── configs/       env.yaml, ppo.yaml, rewards.yaml, analysis.yaml, experiments/pilot.yaml, experiments/main.yaml, experiments/clips.yaml
 ├── data/mazes/    fixed maze sets as JSON (committed)
 ├── src/relapse/
 │   ├── upstream/      gridworld.py, maze_env.py (Brown and Young; import path changed only)
@@ -132,7 +132,7 @@ The intervals follow the baseline of 10 November: NatureCNN at 64×64 needs abou
 
 PPO trains in rollouts of 1,024 steps (4 environments × 256), so every evaluation falls on the first rollout boundary at or after its interval. A phase's last evaluation falls on the first boundary at or after its cap or budget (5,000,192 for a 5M cap, 8,000,512 for 8M, 275,456 for the 275,000-step removal budget) and counts toward the criterion.
 
-**Pilot and main study.** The pilot (`configs/experiments/pilot.yaml`: seeds 0–2, with a 2M-step placeholder removal budget) set R and the removal budget. The main study (`configs/experiments/main.yaml`: seeds 0–9, removal budget 275,000) writes to `runs/main/`. Main seeds 0–2 reuse the pilot's acquired agents (`runs/pilot/seed<S>/main/acquisition/model.zip`), whose protocol is unchanged; every later phase of those seeds is run again under `main.yaml`.
+**Pilot and main study.** The pilot (`configs/experiments/pilot.yaml`: seeds 0–2, with a 2M-step placeholder removal budget) set R and the removal budget. The main study (`configs/experiments/main.yaml`: seeds 0–9, removal budget 275,000) writes to `runs/main/`. Main seeds 0–2 reuse the pilot's acquired agents (`runs/pilot/seed<S>/main/acquisition/model.zip`), whose protocol is unchanged; every later phase of those seeds is run again under `main.yaml`. `configs/experiments/clips.yaml` re-runs seed 1's four reacquisitions into `runs/clips/` with every checkpoint kept, for the behaviour clips only; training is identical, because training seeds derive from (seed, group, phase).
 
 The criterion uses probe-main and exit-only in the phase's floor. Removal counts as achieved at X-preference ≤ 0.1. Renewal tests are named by the contexts of acquisition, removal and test: AAB and AAC for the arms removed in A, ABA and ABC for abrupt_b. Tests that train run on separate copies, so no test contaminates another.
 
