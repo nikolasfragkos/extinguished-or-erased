@@ -24,6 +24,19 @@ vectors to runs/mechanism/responses/seed<S>/<stage>.npz. A model already in the 
 skipped. It needs record's files, made with the same --threads, because the two must
 agree to the last bit. No estimate, interval or contrast is computed.
 
+report: turns the outputs of probes into the spec's estimates over the ten seeds, with
+analyse.py's bootstrap interval, IQM and sign-flip test, and prints a summary. It stops
+if a seed or stage is missing or a fit did not converge. Everything is exploratory.
+Written to runs/analysis/mechanism/:
+    probes_summary.csv     accuracy and log-loss per stage, layer and probe, and each
+                           minus init
+    contrasts.csv          the primary probe contrast, abrupt minus init, and the
+                           context check, with their p-values, readings and seed values
+    x_minus_n.csv          X probe minus N probe, per stage and layer
+    x_response.csv         the X response's length relative to N's, and its cosine with
+                           the acquired X response
+    relearning_seed1.csv   seed 1's relearning, checkpoint by checkpoint (descriptive)
+
 --stages takes stage names or prefixes. A full name selects that stage alone, so
 removal_abrupt leaves out removal_abrupt_b. Several processes may share a seed if their
 stages differ. The stages: init, acquired, removal_<group>, resurgence_10240,
@@ -35,16 +48,20 @@ Usage:
         [--seeds S ...] [--stages STAGE ...] [--threads N]
     env -u PYTHONPATH .venv/bin/python scripts/mechanism.py probes \\
         [--seeds S ...] [--stages STAGE ...] [--threads N]
+    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py report
 """
 
 import argparse
 import csv
 import fcntl
+import math
 import os
 import sys
 import time
 import warnings
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -187,6 +204,12 @@ PROBE_FIELDS = (
     "converged",
 )
 ROWS_PER_MODEL = len(LAYER_UNITS) * len(PROBES)
+
+# The report
+X_PROBE, N_PROBE, CONTEXT_PROBE = PROBES
+CEILING = Fraction(99, 100)  # at or above it, trained and init are both at ceiling
+CHANCE = Fraction(1, len(PROBES[CONTEXT_PROBE]))
+REPORT_LABEL = "exploratory"  # starts every printed line
 
 
 # Models
@@ -847,6 +870,397 @@ def probes(
             )
 
 
+# Report
+
+Value = Fraction | float
+
+
+class Estimate(NamedTuple):
+    """The plan's estimate over seeds: mean, 95% bootstrap interval and IQM."""
+
+    mean: float
+    ci_low: float
+    ci_high: float
+    iqm: float
+
+    def columns(self, prefix: str = "") -> dict[str, float]:
+        return {f"{prefix}{name}": value for name, value in self._asdict().items()}
+
+    def __str__(self) -> str:
+        """analyse.py's format with a fourth decimal, as one test image is 0.0003."""
+        return (
+            f"mean {self.mean:+.4f} [{self.ci_low:+.4f}, {self.ci_high:+.4f}], "
+            f"IQM {self.iqm:+.4f}"
+        )
+
+
+def estimate(values: Sequence[Value]) -> Estimate:
+    """analyse.py's estimators on one value per seed.
+
+    Exact fractions are bootstrapped as whole counts and scaled back, so that a bound
+    of 0 is exactly 0 and rounding never decides whether an interval reaches it.
+    """
+    scale = 1
+    if all(isinstance(value, Fraction) for value in values):
+        scale = math.lcm(*(value.denominator for value in values))
+    low, high = an.bootstrap_ci([value * scale for value in values])
+    mean = float(sum(values) / len(values))
+    return Estimate(mean, low / scale, high / scale, an.iqm(values))
+
+
+def paired(first: Sequence[Value], second: Sequence[Value]) -> list[Value]:
+    """First minus second, seed by seed."""
+    return [a - b for a, b in zip(first, second, strict=True)]
+
+
+@dataclass(frozen=True)
+class ProbeData:
+    """What probes wrote: the scores and the response vectors of every model."""
+
+    seeds: list[int]
+    stages: list[str]  # the stages every seed has, so without seed 1's relearning
+    accuracy: dict[tuple[int, str, str, str], Fraction]  # seed, stage, layer, probe
+    logloss: dict[tuple[int, str, str, str], float]
+    responses: dict[tuple[int, str], dict[str, np.ndarray]]
+
+    def accuracies(self, stage: str, layer: str, probe: str) -> list[Fraction]:
+        return [self.accuracy[seed, stage, layer, probe] for seed in self.seeds]
+
+    def loglosses(self, stage: str, layer: str, probe: str) -> list[float]:
+        return [self.logloss[seed, stage, layer, probe] for seed in self.seeds]
+
+
+def exact_accuracy(text: str, images: int) -> Fraction:
+    """The accuracy as the count of test images it stands for."""
+    accuracy = Fraction(round(float(text) * images), images)
+    if not math.isclose(accuracy, float(text), abs_tol=1e-9):
+        raise ValueError(f"Accuracy {text} is not a count of {images} images")
+    return accuracy
+
+
+def load_probe_data(runs_dir: Path, out_dir: Path, seeds: Sequence[int]) -> ProbeData:
+    """Read every seed's scores and responses, or stop and list what is wrong."""
+    rotated = len(load_maze_set(PROBE_TEST)) * ROTATIONS
+    images = {probe: rotated * len(classes) for probe, classes in PROBES.items()}
+    expected = {
+        seed: [model.stage for model in seed_models(runs_dir, seed)] for seed in seeds
+    }
+    accuracy, logloss, vectors = {}, {}, {}
+    problems = []
+    for seed, stages in expected.items():
+        table = out_dir / f"probes_seed{seed}.csv"
+        if not table.exists():
+            problems.append(f"seed {seed}: {table} is missing")
+            continue
+        with table.open(newline="") as f:
+            for row in csv.DictReader(f):
+                layer, probe = row["layer"], row["probe"]
+                key = (seed, row["stage"], layer, probe)
+                name = f"seed {seed} {row['stage']}, {layer} {probe}"
+                if key in accuracy:
+                    problems.append(f"{name}: in the CSV twice")
+                if row["converged"] != "True":
+                    iterations = row["n_iter"]
+                    problems.append(f"{name}: no convergence in {iterations} iterations")
+                accuracy[key] = exact_accuracy(row["test_acc"], images[probe])
+                logloss[key] = float(row["test_logloss"])
+        for stage in stages:
+            lacking = [
+                f"{layer} {probe}"
+                for layer in LAYER_UNITS
+                for probe in PROBES
+                if (seed, stage, layer, probe) not in accuracy
+            ]
+            if lacking:
+                problems.append(f"seed {seed} {stage}: no rows for {', '.join(lacking)}")
+            path = response_path(runs_dir, seed, stage)
+            if not path.exists():
+                problems.append(f"seed {seed} {stage}: {path} is missing")
+                continue
+            with np.load(path) as saved:
+                vectors[seed, stage] = {name: saved[name] for name in saved.files}
+    if problems:
+        raise SystemExit("report stopped:\n  " + "\n  ".join(problems))
+    common = [
+        stage
+        for stage in expected[seeds[0]]
+        if all(stage in stages for stages in expected.values())
+    ]
+    return ProbeData(list(seeds), common, accuracy, logloss, vectors)
+
+
+def length_ratio(response: Mapping[str, np.ndarray]) -> float:
+    """The X response's length divided by the N response's."""
+    n_length = np.linalg.norm(response["n_response"])
+    if n_length == 0:
+        raise ValueError("The N response is zero, so the length ratio is undefined")
+    return float(np.linalg.norm(response["x_response"]) / n_length)
+
+
+def cosine(first: np.ndarray, second: np.ndarray) -> float:
+    lengths = np.linalg.norm(first) * np.linalg.norm(second)
+    if lengths == 0:
+        raise ValueError("A response is zero, so its cosine is undefined")
+    return float(first @ second / lengths)
+
+
+def probe_outcome(contrast: Estimate, above_init: Estimate) -> str:
+    """The spec's reading of abrupt minus no_removal, given abrupt minus init."""
+    if not above_init.ci_low > 0:
+        return "X lost"
+    return "X weakened" if contrast.ci_high < 0 else "X kept"
+
+
+def context_reading(difference: Estimate, trained: Fraction, init: Fraction) -> str:
+    """The spec's reading of a context contrast, from the two mean accuracies.
+
+    The two named readings can hold together, and then both are given. If neither
+    does, the means are given and the reader decides.
+    """
+    readings = []
+    if difference.ci_low > 0:
+        readings.append("beats the baseline")
+    if min(trained, init) >= CEILING:
+        readings.append("visible, at ceiling")
+    if readings:
+        return " and ".join(readings)
+    return (
+        f"neither: trained {float(trained):.4f}, init {float(init):.4f}, chance "
+        f"{float(CHANCE):.4f}; below init but far above chance, or near chance, is "
+        "for the reader to judge"
+    )
+
+
+def _p_text(p: Fraction) -> str:
+    return f"p = {float(p):.4f} ({p.numerator}/{p.denominator})"
+
+
+def _joined(values: Sequence[Value]) -> str:
+    return ";".join(repr(float(value)) for value in values)
+
+
+def _signed(values: Sequence[Value]) -> str:
+    return " ".join(f"{float(value):+.4f}" for value in values)
+
+
+Table = tuple[list[dict[str, Any]], list[str]]  # CSV rows and the lines printed
+
+
+def summary_table(data: ProbeData) -> Table:
+    """Accuracy and log-loss of every probe, and each minus init."""
+    rows = []
+    lines = ["Probe test accuracy, 512 layer (all layers: probes_summary.csv)"]
+    for stage in data.stages:
+        for layer in LAYER_UNITS:
+            for probe in PROBES:
+                row: dict[str, Any] = {"stage": stage, "layer": layer, "probe": probe}
+                row["n"] = len(data.seeds)
+                for name, scores in (
+                    ("acc", data.accuracies),
+                    ("logloss", data.loglosses),
+                ):
+                    values = scores(stage, layer, probe)
+                    result = estimate(values)
+                    row |= result.columns(f"{name}_")
+                    change = estimate(paired(values, scores(INIT, layer, probe)))
+                    columns = change.columns(f"{name}_minus_init_")
+                    row |= dict.fromkeys(columns, "") if stage == INIT else columns
+                    if layer == FC and name == "acc":
+                        lines.append(f"  {stage:<20} {probe:<10} {result}")
+                rows.append(row)
+    return rows, lines
+
+
+def contrast_table(data: ProbeData) -> Table:
+    """The primary probe contrast with its outcome, and the context check."""
+    rows = []
+
+    def add(
+        name: str,
+        stage: str,
+        reference: str,
+        values: Sequence[Value],
+        result: Estimate,
+        reading: str = "",
+        direction: str = "",
+    ) -> Fraction | None:
+        p = None
+        if direction:
+            sign = -1 if direction == "below 0" else 1
+            p = an.sign_flip_p([sign * value for value in values])
+        rows.append(
+            {
+                "contrast": name,
+                "stage": stage,
+                "minus": reference,
+                "n": len(values),
+                **result.columns(),
+                "p_one_sided": "" if p is None else float(p),
+                "p_exact": "" if p is None else str(p),
+                "p_direction": direction,
+                "reading": reading,
+                "seeds": ";".join(map(str, data.seeds)),
+                "values": _joined(values),
+            }
+        )
+        return p
+
+    abrupt, control = "removal_abrupt", f"removal_{an.CONTROL}"
+    scores = {
+        stage: data.accuracies(stage, FC, X_PROBE) for stage in (abrupt, control, INIT)
+    }
+    contrast = paired(scores[abrupt], scores[control])
+    above_init = paired(scores[abrupt], scores[INIT])
+    contrast_est, above_est = estimate(contrast), estimate(above_init)
+    outcome = probe_outcome(contrast_est, above_est)
+    p = add("x_probe", abrupt, control, contrast, contrast_est, outcome, "below 0")
+    add("x_probe", abrupt, INIT, above_init, above_est)
+    lines = ["Primary probe contrast: X-probe test accuracy, 512 layer"]
+    for i, seed in enumerate(data.seeds):
+        values = ", ".join(f"{s} {float(scores[s][i]):.4f}" for s in scores)
+        lines.append(
+            f"  seed {seed}: {values}; minus no_removal {float(contrast[i]):+.4f}, "
+            f"minus init {float(above_init[i]):+.4f}"
+        )
+    lines += [
+        f"  {abrupt} minus {control}: n={len(contrast)}, {contrast_est}, "
+        f"one-sided (below 0) {_p_text(p)}",
+        f"  {abrupt} minus {INIT}: n={len(above_init)}, {above_est}",
+        f"  outcome: {outcome}",
+        "Context check: context-probe test accuracy minus init, 512 layer",
+        f"  values per seed are in the order {', '.join(map(str, data.seeds))}",
+    ]
+
+    init = data.accuracies(INIT, FC, CONTEXT_PROBE)
+    init_mean = sum(init) / len(init)
+    for stage in ("acquired", *(f"removal_{group}" for group in an.REMOVAL_GROUPS)):
+        trained = data.accuracies(stage, FC, CONTEXT_PROBE)
+        values = paired(trained, init)
+        result = estimate(values)
+        reading = context_reading(result, sum(trained) / len(trained), init_mean)
+        p = add("context", stage, INIT, values, result, reading, "above 0")
+        lines += [
+            f"  {stage}: n={len(values)}, {result}, one-sided (above 0) {_p_text(p)}",
+            f"    per seed: {_signed(values)}",
+            f"    reading: {reading}",
+        ]
+    return rows, lines
+
+
+def x_minus_n_table(data: ProbeData) -> Table:
+    """X probe minus N probe, paired within seeds, per stage and layer."""
+    rows = []
+    lines = ["X probe minus N probe, 512 layer (all layers: x_minus_n.csv)"]
+    for stage in data.stages:
+        for layer in LAYER_UNITS:
+            row: dict[str, Any] = {"stage": stage, "layer": layer, "n": len(data.seeds)}
+            for name, scores in (("acc", data.accuracies), ("logloss", data.loglosses)):
+                result = estimate(
+                    paired(scores(stage, layer, X_PROBE), scores(stage, layer, N_PROBE))
+                )
+                row |= result.columns(f"{name}_")
+                if layer == FC:
+                    lines.append(f"  {stage:<20} {name:<8} {result}")
+            rows.append(row)
+    return rows, lines
+
+
+def response_table(data: ProbeData) -> Table:
+    """Length relative to N's, and cosine with the seed's acquired X response."""
+    rows = []
+    lines = ["X response, 512 layer"]
+    for stage in data.stages:
+        found = [data.responses[seed, stage] for seed in data.seeds]
+        measures = {"length_ratio": [length_ratio(response) for response in found]}
+        if stage != "acquired":  # 1 by definition
+            measures["cosine_with_acquired"] = [
+                cosine(
+                    response["x_response"],
+                    data.responses[seed, "acquired"]["x_response"],
+                )
+                for seed, response in zip(data.seeds, found, strict=True)
+            ]
+        for measure, values in measures.items():
+            result = estimate(values)
+            rows.append(
+                {
+                    "stage": stage,
+                    "measure": measure,
+                    "n": len(values),
+                    **result.columns(),
+                    "seeds": ";".join(map(str, data.seeds)),
+                    "values": _joined(values),
+                }
+            )
+            lines.append(f"  {stage:<20} {measure:<20} {result}")
+    return rows, lines
+
+
+def relearning_table(data: ProbeData, runs_dir: Path) -> Table:
+    """Seed 1's relearning beside its behaviour, from removal to reacquired (D29)."""
+    seed = CLIPS_SEED
+    acquired = data.responses[seed, "acquired"]["x_response"]
+    rows = []
+    lines = [f"Seed {seed}'s relearning, 512 layer (one seed: no interval, no test)"]
+    for arm in an.ARMS_IN_A:
+        folder = Path(runs_dir) / CLIPS / f"seed{seed}" / arm / "reacquisition"
+        run = an.load_run(folder)
+        if run is None:
+            raise SystemExit(f"report stopped: no finished run in {folder}")
+        last = len(run.evals) - 1
+        for i, row in enumerate(run.evals):
+            steps = int(row["steps"])
+            stage = f"relearn_{arm}_{steps}"
+            if i == 0:
+                stage = f"removal_{arm}"
+            elif i == last:
+                stage = f"reacquired_{arm}"
+            if (seed, stage) not in data.responses or (i == 0) != (steps == 0):
+                raise SystemExit(f"report stopped: no probes for {arm} at {steps} steps")
+            response = data.responses[seed, stage]
+            behaviour = an.probe_from_counts(row)
+            values = {
+                "x_probe_acc": float(data.accuracy[seed, stage, FC, X_PROBE]),
+                "x_probe_logloss": data.logloss[seed, stage, FC, X_PROBE],
+                "n_probe_acc": float(data.accuracy[seed, stage, FC, N_PROBE]),
+                "x_response_length": float(np.linalg.norm(response["x_response"])),
+                "length_ratio": length_ratio(response),
+                "cosine_with_acquired": cosine(response["x_response"], acquired),
+                "x_preference": float(behaviour.x_pref),
+            }
+            counts = {f"{key}_first": behaviour.counts[key] for key in ("X", "N", "none")}
+            rows.append({"arm": arm, "steps": steps, "stage": stage, **values, **counts})
+            shown = ", ".join(f"{name} {value:.4f}" for name, value in values.items())
+            touched = ", ".join(f"{name} {count}" for name, count in counts.items())
+            lines.append(f"  {arm:<7} {steps:>7}: {shown}, {touched}")
+    return rows, lines
+
+
+def report(runs_dir: Path = an.RUNS_DIR, out_dir: Path = OUT_DIR) -> None:
+    """Write the report's tables and print its summary, every line labelled."""
+    seeds = load_experiment_config(an.MAIN_EXPERIMENT)["seeds"]
+    data = load_probe_data(runs_dir, out_dir, seeds)
+    tables = {
+        "probes_summary": summary_table(data),
+        "contrasts": contrast_table(data),
+        "x_minus_n": x_minus_n_table(data),
+        "x_response": response_table(data),
+        f"relearning_seed{CLIPS_SEED}": relearning_table(data, runs_dir),
+    }
+    printed = [
+        "Phase 5 probes (docs/notebook.md, D28 and D29)",
+        f"Seeds: {', '.join(map(str, seeds))}; mean [95% bootstrap interval], IQM",
+    ]
+    for name, (rows, lines) in tables.items():
+        path = out_dir / f"{name}.csv"
+        with path.open("w", newline="") as f:
+            writer = csv.DictWriter(f, list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+        printed += [*lines, f"  wrote {path}"]
+    print("\n".join(f"{REPORT_LABEL} | {line}" for line in printed))
+
+
 # Command line
 
 
@@ -882,6 +1296,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             metavar="N",
             help="default: %(default)s",
         )
+    commands.add_parser("report", help="estimates and contrasts from the probes")
     return parser.parse_args(argv)
 
 
@@ -890,6 +1305,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.command == "init":
         return 0 if check_init() else 1
+    if args.command == "report":
+        report()
+        return 0
     command = {"record": record, "probes": probes}[args.command]
     command(args.seeds, args.stages, args.threads)
     return 0
