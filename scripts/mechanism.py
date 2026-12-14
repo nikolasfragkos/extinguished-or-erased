@@ -24,6 +24,14 @@ vectors to runs/mechanism/responses/seed<S>/<stage>.npz. A model already in the 
 skipped. It needs record's files, made with the same --threads, because the two must
 agree to the last bit. No estimate, interval or contrast is computed.
 
+ablate: sets units of the 512-unit layer to 0 and evaluates the model on ablation-test
+and exit-only, in its removal floor, for the five removal arms and, as the positive
+control, the acquired model. The targeted units are those whose X response grew most
+during removal (for the acquired model, its largest X responses), read from record's
+ablation-rank arrays; 10 random sets of each size are the comparison. It appends one row
+per evaluation, 204 per seed, to runs/analysis/mechanism/ablation_seed<S>.csv and skips
+rows already there. --models takes removal_<arm> and acquired.
+
 report: turns the outputs of probes into the spec's estimates over the ten seeds, with
 analyse.py's bootstrap interval, IQM and sign-flip test, and prints a summary. It stops
 if a seed or stage is missing or a fit did not converge. Everything is exploratory.
@@ -36,6 +44,9 @@ Written to runs/analysis/mechanism/:
     x_response.csv         the X response's length relative to N's, and its cosine with
                            the acquired X response
     relearning_seed1.csv   seed 1's relearning, checkpoint by checkpoint (descriptive)
+    ablation.csv           per model and size, the estimates over seeds and the outcome
+    ablation_by_seed.csv   the same changes seed by seed, with every random set's
+The last two need all ten ablation files; otherwise that section lists what is missing.
 
 --stages takes stage names or prefixes. A full name selects that stage alone, so
 removal_abrupt leaves out removal_abrupt_b. Several processes may share a seed if their
@@ -48,6 +59,8 @@ Usage:
         [--seeds S ...] [--stages STAGE ...] [--threads N]
     env -u PYTHONPATH .venv/bin/python scripts/mechanism.py probes \\
         [--seeds S ...] [--stages STAGE ...] [--threads N]
+    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py ablate \\
+        [--seeds S ...] [--models MODEL ...] [--threads N]
     env -u PYTHONPATH .venv/bin/python scripts/mechanism.py report
 """
 
@@ -59,7 +72,8 @@ import os
 import sys
 import time
 import warnings
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -86,6 +100,7 @@ from relapse.callbacks import (
     MODEL_FILE,
     file_sha256,
     git_state,
+    read_json,
     write_json,
 )
 from relapse.env import RelapseMaze, colour_assignment, load_env_config
@@ -210,6 +225,35 @@ X_PROBE, N_PROBE, CONTEXT_PROBE = PROBES
 CEILING = Fraction(99, 100)  # at or above it, trained and init are both at ceiling
 CHANCE = Fraction(1, len(PROBES[CONTEXT_PROBE]))
 REPORT_LABEL = "exploratory"  # starts every printed line
+
+# The ablation: the models and their numbers in the random sets' seeds (D28)
+ACQUIRED_STAGE = "acquired"
+ABLATION_ARMS = {
+    "removal_abrupt": 0,
+    "removal_dra": 1,
+    "removal_gradual": 2,
+    "removal_reverse": 3,
+    "removal_abrupt_b": 4,
+    ACQUIRED_STAGE: 5,
+}
+ABLATION_TEST = "ablation-test"
+ABLATION_SIZES = (5, 26, 51)  # 1, 5 and 10% of the 512 units
+RANDOM_SETS = 10
+REFERENCE, TARGETED, RANDOM = "none", "targeted", "random"  # the kinds of evaluation
+ABLATION_FIELDS = (
+    "seed",
+    "model",
+    "floor",
+    "kind",
+    "size",
+    "set_index",
+    "units",
+    *an.OUTCOMES,
+    "exits",
+    "path_ratio",
+)
+PRIMARY_ABLATION = ("removal_abrupt", 26)
+MIN_MEAN_EXITS = 90  # of 100; below it, navigation is broken
 
 
 # Models
@@ -829,12 +873,16 @@ def has_rows(table: Path, stage: str) -> bool:
     return count > 0
 
 
-def append_rows(table: Path, rows: Sequence[Mapping[str, Any]]) -> None:
-    """Append one model's rows under a lock, as other processes may share the file."""
+def append_rows(
+    table: Path,
+    rows: Sequence[Mapping[str, Any]],
+    fields: Sequence[str] = PROBE_FIELDS,
+) -> None:
+    """Append rows under a lock, as other processes may share the file."""
     table.parent.mkdir(parents=True, exist_ok=True)
     with table.open("a", newline="") as f:
         fcntl.flock(f, fcntl.LOCK_EX)  # released when the file closes
-        writer = csv.DictWriter(f, PROBE_FIELDS)
+        writer = csv.DictWriter(f, fields)
         if os.fstat(f.fileno()).st_size == 0:
             writer.writeheader()
         writer.writerows(rows)
@@ -868,6 +916,185 @@ def probes(
                 f"{converged} of {len(rows)} fits converged",
                 flush=True,
             )
+
+
+# Ablation
+
+
+class UnitSet(NamedTuple):
+    """The units one evaluation zeroes; REFERENCE zeroes none."""
+
+    kind: str
+    size: int
+    set_index: int
+    units: list[int]
+
+    @property
+    def key(self) -> tuple[str, int, int]:
+        return self.kind, self.size, self.set_index
+
+    @property
+    def text(self) -> str:
+        return " ".join(map(str, self.units))
+
+
+def recorded_x_response(
+    runs_dir: Path, seed: int, model: StageModel, floor: str
+) -> np.ndarray:
+    """Each 512-layer unit's mean activation over ablation-rank, X shown minus hidden."""
+    path = activation_path(runs_dir, seed, model.stage)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} is missing; run record first")
+    details = read_json(path.with_suffix(".json"))
+    if details["model_sha256"] != file_sha256(model.path):
+        raise ValueError(f"{path} was recorded from another model than {model.path}")
+    with np.load(path) as saved:
+        shown, hidden = (
+            saved[input_key(ABLATION_RANK, condition)].mean(axis=0, dtype=np.float64)
+            for condition in (Condition(floor), Condition(floor, "X"))
+        )
+    return shown - hidden
+
+
+def rank_units(runs_dir: Path, seed: int, model: StageModel) -> np.ndarray:
+    """All units, most targeted first, with ties in index order.
+
+    A removal arm's units are ranked by the growth of their X response since
+    acquisition, in the removal floor; the acquired model's by the response itself.
+    """
+    response = recorded_x_response(runs_dir, seed, model, model.floor)
+    if model.stage != ACQUIRED_STAGE:
+        path = an.acquisition_dir(runs_dir, seed, an.ACQUIRED) / MODEL_FILE
+        acquired = StageModel(ACQUIRED_STAGE, path, an.ACQUISITION_FLOOR)
+        response = response - recorded_x_response(
+            runs_dir, seed, acquired, model.floor
+        )
+    return np.argsort(-response, kind="stable")
+
+
+def unit_sets(seed: int, stage: str, ranking: np.ndarray) -> list[UnitSet]:
+    """The 34 evaluations of a model: the reference, then the targeted units and the
+    random sets of each size. One generator per size draws its sets in order."""
+    sets = [UnitSet(REFERENCE, 0, 0, [])]
+    for size in ABLATION_SIZES:
+        sets.append(UnitSet(TARGETED, size, 0, ranking[:size].tolist()))
+        rng = np.random.default_rng([seed, ABLATION_ARMS[stage], size])
+        for i in range(RANDOM_SETS):
+            units = rng.choice(LAYER_UNITS[FC], size, replace=False)
+            sets.append(UnitSet(RANDOM, size, i, units.tolist()))
+    return sets
+
+
+@contextmanager
+def zeroed(policy: ActorCriticPolicy, units: Sequence[int]) -> Iterator[None]:
+    """Set units of the 512-unit layer to 0, after its ReLU, until the block ends."""
+    index = torch.as_tensor(units, dtype=torch.long)
+
+    def hook(module: torch.nn.Module, args: Any, output: torch.Tensor) -> torch.Tensor:
+        output = output.clone()
+        output[:, index] = 0
+        return output
+
+    handle = layer_modules(policy)[FC].register_forward_hook(hook)
+    try:
+        yield
+    finally:
+        handle.remove()
+
+
+def check_hook(policy: ActorCriticPolicy, images: np.ndarray) -> None:
+    """With no units chosen, the hook must leave the action logits exactly as they are."""
+
+    def logits() -> torch.Tensor:
+        with torch.no_grad():
+            obs, _ = policy.obs_to_tensor(images)
+            return policy.get_distribution(obs).distribution.logits
+
+    own = logits()
+    with zeroed(policy, []):
+        hooked = logits()
+    if not torch.equal(own, hooked):
+        raise ValueError("The ablation hook changes the logits with no units chosen")
+
+
+def ablation_rows(table: Path) -> dict[tuple[str, str, int, int], dict[str, str]]:
+    """The rows of one seed's CSV by model, kind, size and set."""
+    if not table.exists():
+        return {}
+    rows = {}
+    with table.open(newline="") as f:
+        for row in csv.DictReader(f):
+            key = row["model"], row["kind"], int(row["size"]), int(row["set_index"])
+            if key in rows:
+                raise ValueError(f"{table} has two rows for {key}")
+            rows[key] = row
+    return rows
+
+
+def ablate(
+    seeds: Sequence[int],
+    models: Sequence[str] | None,
+    threads: int,
+    runs_dir: Path = an.RUNS_DIR,
+    out_dir: Path = OUT_DIR,
+) -> None:
+    """Run every selected model's evaluations that are not in its seed's CSV yet."""
+    set_threads(threads)
+    evaluation = load_experiment_config(an.MAIN_EXPERIMENT)["evaluation"]
+    eval_seed = int(evaluation["seed"])
+    test_mazes = load_maze_set(ABLATION_TEST)
+    exit_mazes = load_maze_set(evaluation["exit_set"])
+    stages = list(ABLATION_ARMS) if models is None else models
+    for seed, selected in select_models(runs_dir, seeds, stages).items():
+        table = out_dir / f"ablation_seed{seed}.csv"
+        colours = colour_assignment(seed)
+        for model in selected:
+            sets = unit_sets(seed, model.stage, rank_units(runs_dir, seed, model))
+            done = ablation_rows(table)
+            todo = []
+            for units in sets:
+                row = done.get((model.stage, *units.key))
+                if row is None:
+                    todo.append(units)
+                elif row["units"] != units.text:
+                    raise ValueError(
+                        f"{table}: {model.stage} {units.key} zeroed other units"
+                    )
+            label = f"seed {seed}  {model.stage:<16}"
+            if len(todo) < len(sets):
+                print(f"{label}  {len(sets) - len(todo)} rows skipped, in CSV", flush=True)
+            if not todo:
+                continue
+            policy = load_policy(model.path)
+            images = render_inputs(seed, [ABLATION_RANK])
+            shown = images[input_key(ABLATION_RANK, Condition(model.floor))]
+            check_hook(policy, shown[:LOGIT_IMAGES])
+            for units in todo:
+                start = time.perf_counter()
+                with zeroed(policy, units.units):
+                    pref = x_preference(
+                        policy, test_mazes, model.floor, colours, seed=eval_seed
+                    )
+                    comp = competence(policy, exit_mazes, model.floor, seed=eval_seed)
+                row = {
+                    "seed": seed,
+                    "model": model.stage,
+                    "floor": model.floor,
+                    "kind": units.kind,
+                    "size": units.size,
+                    "set_index": units.set_index,
+                    "units": units.text,
+                    **pref.counts,
+                    "exits": comp.exits,
+                    "path_ratio": "" if comp.path_ratio is None else comp.path_ratio,
+                }
+                append_rows(table, [row], ABLATION_FIELDS)
+                seconds = time.perf_counter() - start
+                print(
+                    f"{label}  {units.kind:<8} {units.size:>2} set {units.set_index}  "
+                    f"{seconds:6.1f} s",
+                    flush=True,
+                )
 
 
 # Report
@@ -1236,6 +1463,146 @@ def relearning_table(data: ProbeData, runs_dir: Path) -> Table:
     return rows, lines
 
 
+def load_ablations(
+    out_dir: Path, seeds: Sequence[int]
+) -> tuple[dict[tuple[int, str, str, int, int], dict[str, str]], list[str]]:
+    """Every seed's ablation rows, and a line for each model with rows missing."""
+    expected = [(REFERENCE, 0, 0)]
+    for size in ABLATION_SIZES:
+        expected.append((TARGETED, size, 0))
+        expected += [(RANDOM, size, i) for i in range(RANDOM_SETS)]
+    rows, missing = {}, []
+    for seed in seeds:
+        found = ablation_rows(out_dir / f"ablation_seed{seed}.csv")
+        rows |= {(seed, *key): row for key, row in found.items()}
+        for model in ABLATION_ARMS:
+            lacking = sum((model, *key) not in found for key in expected)
+            if lacking:
+                missing.append(
+                    f"  seed {seed} {model}: {lacking} of {len(expected)} rows missing"
+                )
+    return rows, missing
+
+
+def ablation_outcome(difference: Estimate, net: Fraction, exits: Fraction) -> str:
+    """The spec's reading, from the targeted minus random change and the targeted
+    ablation's mean X-first minus N-first and mean exits."""
+    if exits < MIN_MEAN_EXITS:
+        return "navigation broken"
+    if difference.ci_low > 0:
+        return "active suppression" if net > an.REMOVAL_MAX_NET else "weak suppression"
+    return "none found"
+
+
+def ablation_tables(
+    rows: Mapping[tuple[int, str, str, int, int], Mapping[str, str]],
+    seeds: Sequence[int],
+) -> dict[str, Table]:
+    """The change in X-preference with units zeroed, targeted against random."""
+
+    def mean(values: Sequence[Fraction]) -> Fraction:
+        return sum(values) / len(values)
+
+    by_seed, summary = [], []
+    lines = ["Ablation: change in X-preference, targeted minus mean random"]
+    for model in ABLATION_ARMS:
+        control = model == ACQUIRED_STAGE
+        if control:
+            lines.append("Positive control: the acquired model, its top X responses zeroed")
+        for size in ABLATION_SIZES:
+            targeted, randoms, nets, exits = [], [], [], []
+            touched: dict[str, list[Fraction]] = {key: [] for key in an.OUTCOMES}
+            reference: dict[str, list[Fraction]] = {key: [] for key in an.OUTCOMES}
+            for seed in seeds:
+                base = an.probe_from_counts(rows[seed, model, REFERENCE, 0, 0])
+                row = rows[seed, model, TARGETED, size, 0]
+                probe = an.probe_from_counts(row)
+                changes = [
+                    an.probe_from_counts(rows[seed, model, RANDOM, size, i]).x_pref
+                    - base.x_pref
+                    for i in range(RANDOM_SETS)
+                ]
+                targeted.append(probe.x_pref - base.x_pref)
+                randoms.append(mean(changes))
+                nets.append(Fraction(probe.net))
+                exits.append(Fraction(int(row["exits"])))
+                for key in an.OUTCOMES:
+                    touched[key].append(Fraction(probe.counts[key]))
+                    reference[key].append(Fraction(base.counts[key]))
+                by_seed.append(
+                    {
+                        "seed": seed,
+                        "model": model,
+                        "size": size,
+                        "targeted_change": float(targeted[-1]),
+                        "random_mean_change": float(randoms[-1]),
+                        "targeted_minus_random": float(targeted[-1] - randoms[-1]),
+                        "targeted_net": probe.net,
+                        "targeted_exits": int(row["exits"]),
+                        **{
+                            f"random_change_{i}": float(change)
+                            for i, change in enumerate(changes)
+                        },
+                    }
+                )
+
+            differences = paired(targeted, randoms)
+            difference = estimate(differences)
+            primary = (model, size) == PRIMARY_ABLATION
+            p = an.sign_flip_p(differences) if primary else None
+            if control:
+                reading = "passes" if difference.ci_high < 0 else "does not pass"
+            else:
+                reading = ablation_outcome(difference, mean(nets), mean(exits))
+            summary.append(
+                {
+                    "model": model,
+                    "size": size,
+                    "n": len(seeds),
+                    **difference.columns("targeted_minus_random_"),
+                    "p_above_0": "" if p is None else float(p),
+                    "p_exact": "" if p is None else str(p),
+                    "reading": reading,
+                    **estimate(targeted).columns("targeted_change_"),
+                    **estimate(randoms).columns("random_change_"),
+                    **estimate(nets).columns("targeted_net_"),
+                    **estimate(exits).columns("targeted_exits_"),
+                    **{
+                        f"targeted_{key}_first_mean": float(mean(touched[key]))
+                        for key in an.OUTCOMES
+                    },
+                    **{
+                        f"reference_{key}_first_mean": float(mean(reference[key]))
+                        for key in an.OUTCOMES
+                    },
+                }
+            )
+            others = ", ".join(
+                f"{key}-first {float(mean(touched[key])):.1f} "
+                f"(reference {float(mean(reference[key])):.1f})"
+                for key in ("Y", "N", "none")
+            )
+            p_text = "" if p is None else f", one-sided (above 0) {_p_text(p)}"
+            lines += [
+                f"  {model}, {size} units: n={len(seeds)}, {difference}{p_text}",
+                f"    {'control' if control else 'outcome'}: {reading}",
+                f"    targeted change: {estimate(targeted)}",
+                f"    mean random change: {estimate(randoms)}",
+                f"    targeted, means: net {float(mean(nets)):.1f} of "
+                f"{an.PROBE_EPISODES}, exits {float(mean(exits)):.1f} of 100, {others}",
+            ]
+            if primary:
+                lines.append(
+                    f"    primary contrast, seeds {', '.join(map(str, seeds))}: "
+                    f"{_signed(differences)}"
+                )
+    lines.append(
+        f"  the control is judged at {PRIMARY_ABLATION[1]} units; 'none found' is "
+        "informative only if it passes"
+    )
+    return {"ablation": (summary, lines), "ablation_by_seed": (by_seed, [])}
+
+
 def report(runs_dir: Path = an.RUNS_DIR, out_dir: Path = OUT_DIR) -> None:
     """Write the report's tables and print its summary, every line labelled."""
     seeds = load_experiment_config(an.MAIN_EXPERIMENT)["seeds"]
@@ -1247,6 +1614,9 @@ def report(runs_dir: Path = an.RUNS_DIR, out_dir: Path = OUT_DIR) -> None:
         "x_response": response_table(data),
         f"relearning_seed{CLIPS_SEED}": relearning_table(data, runs_dir),
     }
+    ablations, missing = load_ablations(out_dir, seeds)
+    if not missing:
+        tables |= ablation_tables(ablations, seeds)
     printed = [
         "Phase 5 probes (docs/notebook.md, D28 and D29)",
         f"Seeds: {', '.join(map(str, seeds))}; mean [95% bootstrap interval], IQM",
@@ -1258,6 +1628,8 @@ def report(runs_dir: Path = an.RUNS_DIR, out_dir: Path = OUT_DIR) -> None:
             writer.writeheader()
             writer.writerows(rows)
         printed += [*lines, f"  wrote {path}"]
+    if missing:
+        printed += ["Ablation: section skipped, run ablate first", *missing]
     print("\n".join(f"{REPORT_LABEL} | {line}" for line in printed))
 
 
@@ -1272,6 +1644,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     for name, text in (
         ("record", "save the 512-unit layer's activations"),
         ("probes", "fit the linear probes and save the response vectors"),
+        ("ablate", "zero units of the 512-unit layer and evaluate"),
     ):
         command = commands.add_parser(name, help=text)
         command.add_argument(
@@ -1283,12 +1656,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             metavar="S",
             help="default: every seed",
         )
-        command.add_argument(
-            "--stages",
-            nargs="+",
-            metavar="STAGE",
-            help="stage names or prefixes (default: every stage)",
-        )
+        if name == "ablate":
+            command.add_argument(
+                "--models",
+                nargs="+",
+                choices=list(ABLATION_ARMS),
+                metavar="MODEL",
+                help=f"default: all of {', '.join(ABLATION_ARMS)}",
+            )
+        else:
+            command.add_argument(
+                "--stages",
+                nargs="+",
+                metavar="STAGE",
+                help="stage names or prefixes (default: every stage)",
+            )
         command.add_argument(
             "--threads",
             type=int,
@@ -1307,6 +1689,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if check_init() else 1
     if args.command == "report":
         report()
+        return 0
+    if args.command == "ablate":
+        ablate(args.seeds, args.models, args.threads)
         return 0
     command = {"record": record, "probes": probes}[args.command]
     command(args.seeds, args.stages, args.threads)
