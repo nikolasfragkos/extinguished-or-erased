@@ -280,3 +280,27 @@ Five points the spec left open are settled here on the same day, before any acti
 ## 2026-12-14: Ablation positive control size (D28)
 
 The spec did not name the size at which the positive control is judged. It is judged at 26 units, the primary contrast's size; 5 and 51 units are reported beside it. Settled after a timing run of seed 0's abrupt model, whose counts were not read, and before any other ablation was run.
+
+## 2026-12-14: Probes, context check and ablation (D28, D29)
+
+The probes say removal undid what acquisition added to X; the ablation found nothing, but its positive control fails at the spec's size, so only the probes are read.
+
+| Probe test accuracy, mean over ten seeds | conv1 | conv2 | conv3 | 512 |
+| --- | --- | --- | --- | --- |
+| X, init | 0.997 | 0.749 | 0.626 | 0.575 |
+| X, acquired | 0.999 | 0.989 | 0.936 | 0.880 |
+| X, no removal | 1.000 | 0.991 | 0.942 | 0.892 |
+| X, abrupt | 0.999 | 0.759 | 0.579 | 0.543 |
+| N, acquired | 0.943 | 0.607 | 0.525 | 0.516 |
+
+- Init check: all ten rebuilt inits matched their acquisition's row 0 in the four counts, exits and path ratio, and none matched another seed's.
+- Scale: 174 models (15 per seed, plus seed 1's 24 relearning checkpoints) and 2,088 probe fits, all converged; 2,040 ablation evaluations.
+- Primary probe contrast (512 layer): abrupt minus no removal −0.349 [−0.361, −0.337], below 0 on all ten seeds, p = 1/1024; abrupt minus init −0.033 [−0.045, −0.021]. Outcome: X lost. Every removal arm reads 0.541–0.549.
+- At conv2, abrupt minus init is +0.010 [−0.031, +0.055]: removal returned X to an untrained network's level there. N reads 0.596–0.607 there after acquisition and after every removal in A (0.636 after removal in B).
+- Residue in the 512 layer after abrupt: X probe minus N probe is +0.026 [+0.018, +0.034], and the X response is 2.6 times N's (38.8 after acquisition). The X response's cosine with the acquired one is 0.53 (abrupt), 0.63 (gradual), 0.54 (reverse), 0.38 (abrupt_b) and −0.06 (dra).
+- Context (512 layer): init 0.994; acquired 0.655 and every end of removal 0.637–0.696, all below init on every seed. The condition of the 28 October project plan (beats init) is not met, and removal does not measurably change the reading of the floor.
+- In none of the spec's contrasts, all in the 512 layer, did both stages reach 0.99 accuracy, so none sat at a ceiling.
+- Ablation: no arm at any size shows suppression. Abrupt at 26 units: +0.0012 [−0.0018, +0.0038], p = 0.234. DRA and gradual at 26 units are below 0 (−0.0032 and −0.0059). The arms' mean targeted exits are 96.8–97.8 of 100.
+- Positive control: fails at 26 units (−0.0048 [−0.0115, +0.0029]) and passes at 51 (−0.0135 [−0.0202, −0.0068]), about 4 of a net 251 episodes. No small set of units ranked by X response carries X-seeking: either it is spread more widely, or the ranking misses the units that matter.
+- Seed 1's relearning (D29, descriptive): the cosine with the acquired X response went from 0.41, −0.10, 0.53 and 0.43 (abrupt, dra, gradual, reverse) to 0.952–0.960 at 50,176 steps.
+- No deviation from the frozen plan.

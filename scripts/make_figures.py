@@ -1,15 +1,20 @@
-"""Draws the paper's six behavioural figures from the main study's outputs.
+"""Draws the paper's figures: six behavioural ones, and three of the networks (7-9).
 
-Reads the five tables scripts/analyse.py report writes to runs/analysis/ and the runs'
+Figures 1-6 read the five tables scripts/analyse.py report writes to runs/analysis/ and the runs'
 own eval.csv files, and writes figN_<name>.pdf, .png (300 dpi) and .csv (every plotted
 value) to runs/figures/paper/. Every mean, 95% interval and IQM comes from analyse.py's
 bootstrap_ci and iqm over the rows the report uses, and the summary printed at the end
 uses the report's format, so it can be compared with it line by line. The IQM is in the
 CSVs and the summary only; the figures show the mean and its 95% interval.
 
+Figures 7-9 read only what scripts/mechanism.py wrote to runs/analysis/mechanism/. Their
+estimates are computed the same way, must equal that report's, and are printed with its
+four decimals. They are exploratory (docs/notebook.md, D28 and D29).
+
 Usage:
     env -u PYTHONPATH .venv/bin/python scripts/make_figures.py
     env -u PYTHONPATH .venv/bin/python scripts/make_figures.py --figures 1 3
+    env -u PYTHONPATH .venv/bin/python scripts/make_figures.py --figures 7 8 9
 """
 
 import argparse
@@ -102,6 +107,7 @@ RC = {
 }
 
 OUT_DIR = an.RUNS_DIR / "figures" / "paper"
+MECHANISM = "mechanism"  # folder under runs/analysis/ of the network analyses
 TABLES = ("end_of_removal", "renewal", "resurgence", "reacquisition", "savings")
 EXCLUDABLE = ("end_of_removal", "renewal", "resurgence")
 
@@ -166,6 +172,40 @@ LABEL_CANDIDATES = (
     (-3, -1.5, "right", "top"),
 )
 
+# Figures 7-9: stages without an arm of their own, as in ARMS, and what is plotted
+STAGES = {
+    "init": ("Untrained", "#BBBBBB", "o", False),
+    "acquired": ("Acquired", "black", "o", True),
+}
+PROBE_STAGES = {  # figure 7: stage in the report, style key, line style, dodge
+    "init": ("init", "--", -0.3),
+    "acquired": ("acquired", "-", -0.1),
+    "removal_abrupt": ("abrupt", "-", 0.1),
+    "removal_no_removal": ("no_removal", "-", 0.3),
+}
+PROBE_LAYERS = {"conv1": "conv1", "conv2": "conv2", "conv3": "conv3", "fc512": "512"}
+PROBE_PANELS = (  # probe, panel title, number of classes
+    ("x_presence", "X presence", 2),
+    ("n_presence", "N presence", 2),
+    ("context", "Context (floor)", 3),
+)
+PRESENCE_Y = (0.46, 1.02)
+CONTEXT_Y = (0.28, 1.03)
+ABLATION_SIZES = (5, 26, 51)
+# Figure 8: model in the report, style key, label; two lines each, so all align
+ABLATION_GROUPS = {
+    "removal_abrupt": ("abrupt", "Abrupt\n "),
+    "removal_dra": ("dra", "DRA\n "),
+    "removal_gradual": ("gradual", "Gradual\n "),
+    "removal_reverse": ("reverse", "Reverse\n "),
+    "removal_abrupt_b": ("abrupt_b", "Abrupt\nin B"),
+    "acquired": ("acquired", "Acquired\n(control)"),
+}
+ABLATION_GAP = 0.7  # figure 8: extra space between groups
+RELEARNING_SEED = 1
+MAX_TEST_IMAGES = 4500  # most test images of one probe
+RANDOM_SETS = 10
+
 CSV_FIELDS = [
     "panel",
     "group",
@@ -189,7 +229,8 @@ Value = Fraction | int
 
 
 def missing(path: Path) -> None:
-    sys.exit(f"{path} is missing; run scripts/analyse.py report first")
+    script = "mechanism.py" if path.parent.name == MECHANISM else "analyse.py"
+    sys.exit(f"{path} is missing; run scripts/{script} report first")
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -287,11 +328,36 @@ def make_group(
     )
 
 
+class NetworkGroup(Group):
+    """A group of figures 7-9, printed with the four decimals of mechanism.py's report."""
+
+    @property
+    def line(self) -> str:
+        return (
+            f"  {self.label:<{LABEL_WIDTH}} n={len(self.values):<2} mean {self.mean:+.4f} "
+            f"[{self.low:+.4f}, {self.high:+.4f}], IQM {self.iqm:+.4f}"
+        )
+
+
+def network_group(
+    label: str, values: dict[int, Fraction], report: dict[str, str], prefix: str
+) -> NetworkGroup:
+    """The estimate of ``values``, which must equal the report's row."""
+    group = make_group(label, values, False)
+    for name, value in (
+        ("mean", group.mean), ("ci_low", group.low), ("ci_high", group.high), ("iqm", group.iqm)
+    ):
+        if abs(value - float(report[f"{prefix}{name}"])) > 1e-9:
+            sys.exit(f"{label}: {name} {value} differs from the report's")
+    return NetworkGroup(**vars(group))
+
+
 @dataclass
 class Output:
     """A figure's CSV rows and the summary lines it prints, each group once."""
 
     name: str
+    note: str = ""  # a comment on the CSV's first line
     rows: list[dict[str, Any]] = field(default_factory=list)
     lines: list[str] = field(default_factory=list)
     printed: set[str] = field(default_factory=set)
@@ -337,6 +403,8 @@ class Output:
 
 def write_csv(output: Output, path: Path) -> None:
     with path.open("w", newline="") as f:
+        if output.note:
+            f.write(f"# {output.note}\n")
         writer = csv.DictWriter(f, CSV_FIELDS)
         writer.writeheader()
         writer.writerows(output.rows)
@@ -964,6 +1032,175 @@ def figure_headstart(
     return fig, output
 
 
+# Figures 7-9: the networks
+
+
+def style(key: str) -> tuple[str, str, str, bool]:
+    """Name, colour, marker and fill of an arm or a stage."""
+    return STAGES[key] if key in STAGES else ARMS[key]
+
+
+def network_marks(
+    ax: plt.Axes, x: float, g: Group, key: str, shift: float, offsets: dict[int, float]
+) -> None:
+    """Faint open circles per seed left of ``x`` and the mean with its 95% interval
+    right of it, each ``shift`` away."""
+    _, colour, marker, filled = style(key)
+    ax.plot([x - shift + offsets[s] for s in g.seeds], [float(v) for v in g.values],
+            linestyle="none", marker="o", markersize=SEED_SIZE - 0.5, markerfacecolor="none",
+            markeredgecolor=faded(colour), markeredgewidth=SEED_EDGE, zorder=3)
+    ax.vlines(x + shift, g.low, g.high, colors=colour, linewidth=INTERVAL_WIDTH, zorder=4)
+    ax.plot(x + shift, g.mean, linestyle="none", marker=marker, markersize=MEAN_SIZE - 0.5,
+            markerfacecolor=colour if filled else "white", markeredgecolor=colour,
+            markeredgewidth=0.8, zorder=5)
+
+
+def exact(text: str, largest: int) -> Fraction:
+    """The fraction of at most ``largest`` parts that a CSV value stands for."""
+    value = Fraction(text).limit_denominator(largest)
+    if abs(float(value) - float(text)) > 1e-12:
+        sys.exit(f"{text} is not a fraction of at most {largest} parts")
+    return value
+
+
+def figure_probes(runs_dir: Path, tables: dict[str, list[dict[str, str]]]) -> tuple:
+    output = Output("fig7_probes_by_layer")
+    report = {(r["stage"], r["layer"], r["probe"]): r for r in tables["probes_summary"]}
+    seeds = sorted({int(r["seed"]) for r in tables["probes"]})
+    offsets = {s: offset / 4 for s, offset in jitter(seeds).items()}  # four stages per layer
+
+    fig, axes = plt.subplots(
+        1, len(PROBE_PANELS), figsize=(TWO_COLUMNS, 2.4), layout="constrained"
+    )
+    for i, (ax, (probe, title, classes)) in enumerate(zip(axes, PROBE_PANELS, strict=True)):
+        panel = chr(ord("a") + i)
+        ax.axhline(1 / classes, color=CRITERION_COLOUR, linestyle=":", linewidth=0.6, zorder=1)
+        # At the left, where every stage reads well above chance
+        ax.text(-0.45, 1 / classes, "chance", ha="left", va="bottom", fontsize=SMALL_TEXT)
+        for stage, (key, linestyle, dodge) in PROBE_STAGES.items():
+            xs, means = [], []
+            for x, layer in enumerate(PROBE_LAYERS):
+                rows = by_seed(tables["probes"], stage=stage, layer=layer, probe=probe)
+                values = {s: exact(r["test_acc"], MAX_TEST_IMAGES) for s, r in rows.items()}
+                g = network_group(f"{probe}, {layer}, {stage}", values,
+                                  report[stage, layer, probe], "acc_")
+                output.group(panel, stage, layer, g)
+                network_marks(ax, x + dodge, g, key, 0.035, offsets)
+                xs.append(x + dodge + 0.035)
+                means.append(g.mean)
+            ax.plot(xs, means, color=style(key)[1], linestyle=linestyle, linewidth=0.8, zorder=2)
+        ax.set_xticks(range(len(PROBE_LAYERS)), PROBE_LAYERS.values())
+        ax.set_xlim(-0.5, len(PROBE_LAYERS) - 0.5)
+        ax.set_ylim(*(PRESENCE_Y if classes == 2 else CONTEXT_Y))
+        ax.set_xlabel("Layer")
+        letter(ax, f"({panel}) {title}")
+    axes[0].set_ylabel("Probe test accuracy")
+    handles = []
+    for key, linestyle, _ in PROBE_STAGES.values():
+        name, colour, marker, filled = style(key)
+        handles.append(
+            Line2D([], [], color=colour, linestyle=linestyle, linewidth=0.8, marker=marker,
+                   markersize=MEAN_SIZE - 0.5, markerfacecolor=colour if filled else "white",
+                   markeredgecolor=colour, markeredgewidth=0.8, label=name)
+        )
+    fig.legend(handles=handles, loc="outside upper center", ncol=len(handles), handlelength=2.6,
+               columnspacing=1.8)
+    return fig, output
+
+
+def figure_ablation(runs_dir: Path, tables: dict[str, list[dict[str, str]]]) -> tuple:
+    output = Output("fig8_ablation")
+    report = {(r["model"], int(r["size"])): r for r in tables["ablation"]}
+    offsets = jitter(sorted({int(r["seed"]) for r in tables["ablation_by_seed"]}))
+
+    fig, ax = plt.subplots(figsize=(ONE_COLUMN, 2.7), layout="constrained")
+    zero_line(ax)
+    x, ticks, centres = 0.0, [], []
+    for model, (key, _) in ABLATION_GROUPS.items():
+        if model == "acquired":
+            rule(ax, x - (1 + ABLATION_GAP) / 2)
+        start = x
+        for size in ABLATION_SIZES:
+            rows = by_seed(tables["ablation_by_seed"], model=model, size=str(size))
+            values = {
+                s: exact(r["targeted_minus_random"], an.PROBE_EPISODES * RANDOM_SETS)
+                for s, r in rows.items()
+            }
+            g = network_group(f"ablation, {model}, {size} units", values,
+                              report[model, size], "targeted_minus_random_")
+            output.group("a", model, size, g)
+            network_marks(ax, x, g, key, 0.2, offsets)
+            ticks.append(x)
+            x += 1.0
+        centres.append((start + x - 1.0) / 2)
+        x += ABLATION_GAP
+    ax.set_xticks(ticks, [str(size) for size in ABLATION_SIZES] * len(ABLATION_GROUPS))
+    ax.tick_params(axis="x", length=0, labelsize=SMALL_TEXT - 0.5, pad=2)
+    for centre, (_, label) in zip(centres, ABLATION_GROUPS.values(), strict=True):
+        ax.annotate(label, (centre, 0), xycoords=("data", "axes fraction"), xytext=(0, -11),
+                    textcoords="offset points", ha="center", va="top", fontsize=7)
+    ax.set_xlim(-0.7, x - ABLATION_GAP - 0.3)
+    ax.set_xlabel("Units zeroed, by arm", labelpad=28)
+    ax.set_ylabel("Targeted − random change in X-preference")
+    episodes = ax.secondary_yaxis(
+        "right", functions=(lambda y: y * an.PROBE_EPISODES, lambda y: y / an.PROBE_EPISODES)
+    )
+    episodes.set_ylabel(f"Episodes of {an.PROBE_EPISODES}")
+    episodes.spines["right"].set_visible(True)
+    return fig, output
+
+
+def figure_relearning(
+    runs_dir: Path, tables: dict[str, list[dict[str, str]]], criterion: Fraction
+) -> tuple:
+    output = Output(
+        "fig9_relearning_seed1",
+        note=f"Seed {RELEARNING_SEED} only (D29): descriptive, no interval and no test",
+    )
+    fig, axes = plt.subplots(
+        2, 1, figsize=(ONE_COLUMN, 3.3), sharex=True, layout="constrained"
+    )
+    criterion_line(axes[0], float(criterion), label=False)
+    zero_line(axes[1])
+    for ax, panel, column, label in (
+        (axes[0], "a", "x_preference", "X-preference"),
+        (axes[1], "b", "cosine_with_acquired", "Cosine with the\nacquired X response"),
+    ):
+        for arm in an.ARMS_IN_A:
+            _, colour, marker, _ = ARMS[arm]
+            rows = [r for r in tables["relearning_seed1"] if r["arm"] == arm]
+            steps = [int(r["steps"]) for r in rows]
+            ys = [float(r[column]) for r in rows]
+            for step, y in zip(steps, ys, strict=True):
+                output.seed(panel, arm, step, RELEARNING_SEED, y)
+            ax.plot([s / 1000 for s in steps], ys, color=colour, marker=marker, markersize=3,
+                    markeredgewidth=0, zorder=3)
+            values = ", ".join(f"{s:,}: {y:+.4f}" for s, y in zip(steps, ys, strict=True))
+            output.lines.append(f"  {column}, {arm} (one seed): {values}")
+        ax.set_ylabel(label)
+        letter(ax, f"({panel})")
+    axes[0].set_ylim(*PHASE_Y)
+    axes[1].set_ylim(-0.2, 1.05)
+    axes[1].set_xlabel(f"Reacquisition steps {UNITS}")
+    # Labelled beside the curves' end, where no arm is above the line
+    axes[0].text(0, float(criterion), "criterion", ha="left", va="bottom", fontsize=SMALL_TEXT)
+    fig.legend(handles=arm_handles(an.ARMS_IN_A), loc="outside upper center", ncol=4,
+               handletextpad=0.1, columnspacing=1.2)
+    return fig, output
+
+
+def load_network_tables(runs_dir: Path) -> dict[str, list[dict[str, str]]]:
+    """The tables of mechanism.py that figures 7-9 read; ``probes`` joins the seeds'."""
+    folder = Path(runs_dir) / "analysis" / MECHANISM
+    names = ("probes_summary", "ablation", "ablation_by_seed", "relearning_seed1")
+    tables = {name: read_csv(folder / f"{name}.csv") for name in names}
+    seeds = load_experiment_config(an.MAIN_EXPERIMENT)["seeds"]
+    tables["probes"] = [
+        row for seed in seeds for row in read_csv(folder / f"probes_seed{seed}.csv")
+    ]
+    return tables
+
+
 # Command line
 
 
@@ -974,8 +1211,12 @@ FIGURES = {
     4: figure_resurgence,
     5: figure_reacq_curves,
     6: figure_headstart,
+    7: figure_probes,
+    8: figure_ablation,
+    9: figure_relearning,
 }
-NEEDS_CRITERION = (5, 6)
+NEEDS_CRITERION = (5, 6, 9)
+NETWORK_FIGURES = (7, 8, 9)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -991,13 +1232,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     plt.rcParams.update(RC)
-    tables = load_tables(args.runs_dir)
+    behaviour = networks = {}
+    if set(args.figures) - set(NETWORK_FIGURES):
+        behaviour = load_tables(args.runs_dir)
+    if set(args.figures) & set(NETWORK_FIGURES):
+        networks = load_network_tables(args.runs_dir)
     exp = load_experiment_config(an.MAIN_EXPERIMENT)
     criterion = Fraction(str(exp["criterion"]["x_preference"]))
     args.out_dir.mkdir(parents=True, exist_ok=True)
     outputs = []
     for number in sorted(set(args.figures)):
         draw = FIGURES[number]
+        tables = networks if number in NETWORK_FIGURES else behaviour
         if number in NEEDS_CRITERION:
             fig, output = draw(args.runs_dir, tables, criterion)
         else:
