@@ -276,3 +276,7 @@ Five points the spec left open are settled here on the same day, before any acti
 - Random sets: the generator is numpy's `default_rng([seed, arm, size])`, with arms numbered abrupt 0, dra 1, gradual 2, reverse 3, abrupt_b 4, and 5 for the acquired model of the positive control.
 - Init check: a rebuilt init passes only if its X-, Y-, N- and none-first counts on probe-main, its exits on exit-only and its path ratio, all at evaluation seed 0 on floor A, equal row 0 of its acquisition `eval.csv`, the path ratio to the precision `eval.csv` records. It must also match no other seed's row 0.
 - Untrained networks score alike (X-first 73–76 and none-first 60–63 of 300 over the ten seeds), so the path ratio carries most of the init check.
+
+## 2026-12-14: Ablation positive control size (D28)
+
+The spec did not name the size at which the positive control is judged. It is judged at 26 units, the primary contrast's size; 5 and 51 units are reported beside it. Settled after a timing run of seed 0's abrupt model, whose counts were not read, and before any other ablation was run.
