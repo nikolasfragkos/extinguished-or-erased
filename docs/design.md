@@ -1,6 +1,6 @@
 # Design specification
 
-This file is the specification for the code in this repository. Every module, configuration and test follows it. Change it only deliberately, and record each change with its date in `docs/notebook.md`.
+This file is the specification for the code in this repository. Every module and configuration follows it. Change it only deliberately, and record each change with its date in `docs/notebook.md`.
 
 ## Purpose
 
@@ -11,7 +11,7 @@ This repository tests whether behaviour that further training removes from a dee
 ```text
 extinguished-or-erased/
 ├── README.md  LICENSE (Apache-2.0)  NOTICE  pyproject.toml  requirements-lock.txt
-├── docs/          design.md (this specification), notebook.md, benchmark.csv
+├── docs/          design.md (this specification), analysis-plan.md, notebook.md, benchmark.csv, media/ (README clips)
 ├── configs/       env.yaml, ppo.yaml, rewards.yaml, analysis.yaml, experiments/pilot.yaml, experiments/main.yaml, experiments/clips.yaml
 ├── data/mazes/    fixed maze sets as JSON (committed)
 ├── src/relapse/
@@ -23,8 +23,7 @@ extinguished-or-erased/
 │   ├── train.py       phase runner, command line
 │   ├── callbacks.py   logging, evaluation, stopping, checkpoints
 │   └── seeding.py     derive_seed
-├── scripts/       baseline_upstream.py, benchmark.py, explore.py, make_figures.py, make_maze_sets.py, render_examples.py, watch_agent.py
-├── tests/         local only, never pushed; no CI
+├── scripts/       analyse.py, baseline_upstream.py, benchmark.py, explore.py, make_figures.py, make_maze_sets.py, make_tables.py, mechanism.py, render_examples.py, run_study.py, watch_agent.py
 └── runs/          outputs, ignored by git
 ```
 
@@ -159,7 +158,7 @@ Each set is generated once from its seed and saved to `data/mazes/<name>.json` w
 - **Precision per agent:** each proportion has a standard error of at most 0.029; X-preference, a difference of two proportions from the same episodes, at most 0.058 (1/√300).
 - **Competence** on exit-only: exit rate within 200 steps, and path ratio (steps taken divided by the shortest path) over successful episodes. The exit rate enters the stopping criteria; the path ratio is recorded and reported but is not part of any stopping rule (the baseline reached 1.44, seed 0's acquisition 1.21).
 - **Reproducibility:** evaluation seeds its own action sampling and saves and restores the torch, NumPy and Python random states, so it never changes training and the same model always gives the same numbers.
-- **Derived later (phase 4):** relapse score = X-preference at test − X-preference at the end of removal; savings S = 1 − T(agent) / T(X-naive), where T is steps to criterion.
+- **Derived later:** relapse score = X-preference at test − X-preference at the end of removal; savings S = 1 − T(agent) / T(X-naive), where T is steps to criterion.
 - **Analysis:** the measures, thresholds, confirmatory tests and exclusions are fixed in `docs/analysis-plan.md` (frozen on 2026-11-24); the stopping criterion compares counts as exact fractions (X-first minus N-first ≥ 240 of 300, at least 95 of 100 exits).
 
 ## Logging and checkpoints

@@ -18,20 +18,12 @@ dependencies = [
     "jaxtyping",
     "torch",
     "pyyaml",
-    "pandas",
     "matplotlib",
     "scikit-learn",
-    "rliable",
     "tensorboard",
-    "tqdm",
+    "threadpoolctl",
+    "pillow",
 ]
-
-[project.optional-dependencies]
-dev = ["pytest"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = ["slow: long-running tests excluded from the quick suite"]
