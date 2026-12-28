@@ -304,3 +304,10 @@ The probes say removal undid what acquisition added to X; the ablation found not
 - Positive control: fails at 26 units (−0.0048 [−0.0115, +0.0029]) and passes at 51 (−0.0135 [−0.0202, −0.0068]), about 4 of a net 251 episodes. No small set of units ranked by X response carries X-seeking: either it is spread more widely, or the ranking misses the units that matter.
 - Seed 1's relearning (D29, descriptive): the cosine with the acquired X response went from 0.41, −0.10, 0.53 and 0.43 (abrupt, dra, gradual, reverse) to 0.952–0.960 at 50,176 steps.
 - No deviation from the frozen plan.
+
+## 2026-12-28: The proposal's relapse threshold, and release checks
+
+- The project proposal defined relapse as a mean rise in X-preference of at least 0.1 with a 95% interval that excludes zero. The analysis plan frozen on 2026-11-24 tests instead whether the mean rise is above 0, and sets no minimum rise. The change was made before any run that measures relapse, but it was not recorded in this notebook at the time.
+- No verdict changes. By the proposal's definition no renewal or resurgence test shows relapse: the largest mean rise is +0.040 (reverse, AAB), and no renewal or resurgence interval ends above 0.058.
+- The paper reports this as a change from the proposal, not as a deviation from the frozen plan.
+- `scripts/run_study.py` lists the 140 training runs and the 4 clip runs. `explore.py` now reads seed 3's transfer to floor B from its abrupt_b removal, and `mechanism.py` takes the relearning checkpoints from the runs. The reports are identical before and after.
