@@ -54,14 +54,14 @@ stages differ. The stages: init, acquired, removal_<group>, resurgence_10240,
 resurgence_100352, reacquired_<arm>, xnaive and, for seed 1 only, relearn_<arm>_<steps>.
 
 Usage:
-    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py init
-    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py record \\
+    python scripts/mechanism.py init
+    python scripts/mechanism.py record \\
         [--seeds S ...] [--stages STAGE ...] [--threads N]
-    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py probes \\
+    python scripts/mechanism.py probes \\
         [--seeds S ...] [--stages STAGE ...] [--threads N]
-    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py ablate \\
+    python scripts/mechanism.py ablate \\
         [--seeds S ...] [--models MODEL ...] [--threads N]
-    env -u PYTHONPATH .venv/bin/python scripts/mechanism.py report
+    python scripts/mechanism.py report
 """
 
 import argparse
@@ -141,7 +141,6 @@ COLUMN_WIDTHS = (4, 8, 4, 4, 4, 4, 5, 18, 9, 19)  # of INIT_CHECK_FIELDS, when p
 RESURGENCE_LAST_STEPS = 100_352
 CLIPS = "clips"  # seed 1's reacquisitions, re-run with every checkpoint kept
 CLIPS_SEED = 1
-RELEARN_MODELS = 24
 
 
 class StageModel(NamedTuple):
@@ -306,19 +305,26 @@ def seed_models(runs_dir: Path, seed: int) -> list[StageModel]:
 
 
 def _relearn_models(runs_dir: Path) -> list[StageModel]:
-    """Seed 1's reacquisition checkpoints between step 0 and the last one (D29)."""
+    """Seed 1's reacquisition checkpoints between step 0 and the last one (D29).
+
+    Every run must have kept one checkpoint per evaluation in its eval.csv.
+    """
     models = []
     for arm in an.ARMS_IN_A:
         run = Path(runs_dir) / CLIPS / f"seed{CLIPS_SEED}" / arm / "reacquisition"
+        finished = an.load_run(run)
+        if finished is None:
+            raise FileNotFoundError(f"No finished run in {run}")
         steps = sorted(int(path.name) for path in (run / CHECKPOINT_DIR).iterdir())
-        if steps[0] != 0:
+        if 0 not in steps:
             raise ValueError(f"{run} has no checkpoint at step 0")
+        evaluated = [int(row["steps"]) for row in finished.evals]
+        if steps != evaluated:
+            raise ValueError(f"{run} has checkpoints at {steps}, evaluations at {evaluated}")
         for step in steps[1:-1]:
             path = run / CHECKPOINT_DIR / f"{step:09d}" / MODEL_FILE
             stage = f"relearn_{arm}_{step}"
             models.append(StageModel(stage, path, an.ACQUISITION_FLOOR))
-    if len(models) != RELEARN_MODELS:
-        raise ValueError(f"{len(models)} relearning models, not {RELEARN_MODELS}")
     return models
 
 

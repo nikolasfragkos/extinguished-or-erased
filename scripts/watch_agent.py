@@ -14,8 +14,8 @@ evaluation of the same model and floor. On any difference it stops before writin
 With --stages, the sheets and clips.csv cover only the stages named.
 
 Usage:
-    env -u PYTHONPATH .venv/bin/python scripts/watch_agent.py --verify
-    env -u PYTHONPATH .venv/bin/python scripts/watch_agent.py --stages test --no-gifs
+    python scripts/watch_agent.py --verify
+    python scripts/watch_agent.py --stages test --no-gifs
 """
 
 import argparse

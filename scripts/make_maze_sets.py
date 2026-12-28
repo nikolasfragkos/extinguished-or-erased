@@ -6,7 +6,7 @@ summary per set gives the count, mean d, mean shortest path to E, mean detour an
 rejection rate. Existing files are kept unless --force is given.
 
 Usage:
-    .venv/bin/python scripts/make_maze_sets.py
+    python scripts/make_maze_sets.py
 """
 
 import argparse

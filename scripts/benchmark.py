@@ -9,9 +9,9 @@ and 3 jobs together with the fastest single-job setting and (c) 4x1, 6x1 and 3x2
 threads with DummyVecEnv. Only the suite writes runs/benchmark/results.csv.
 
 Usage:
-    .venv/bin/python scripts/benchmark.py --vec dummy --threads 2
-    .venv/bin/python scripts/benchmark.py --parallel 3x2
-    .venv/bin/python scripts/benchmark.py --suite
+    python scripts/benchmark.py --vec dummy --threads 2
+    python scripts/benchmark.py --parallel 3x2
+    python scripts/benchmark.py --suite
 """
 
 import argparse

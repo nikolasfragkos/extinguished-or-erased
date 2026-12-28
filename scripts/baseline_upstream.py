@@ -7,7 +7,7 @@ mean return and length of the latest training episodes, the quantity plotted in 
 upstream training curves. Results are recorded in docs/notebook.md.
 
 Usage:
-    .venv/bin/python scripts/baseline_upstream.py --goal red_square --seed 0 --save-obs
+    python scripts/baseline_upstream.py --goal red_square --seed 0 --save-obs
 """
 
 import argparse

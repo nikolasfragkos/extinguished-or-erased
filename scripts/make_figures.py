@@ -12,9 +12,9 @@ estimates are computed the same way, must equal that report's, and are printed w
 four decimals. They are exploratory (docs/notebook.md, D28 and D29).
 
 Usage:
-    env -u PYTHONPATH .venv/bin/python scripts/make_figures.py
-    env -u PYTHONPATH .venv/bin/python scripts/make_figures.py --figures 1 3
-    env -u PYTHONPATH .venv/bin/python scripts/make_figures.py --figures 7 8 9
+    python scripts/make_figures.py
+    python scripts/make_figures.py --figures 1 3
+    python scripts/make_figures.py --figures 7 8 9
 """
 
 import argparse

@@ -8,7 +8,7 @@ layout, unscaled, on each floor. Colours are colour_assignment(k) for agent seed
 layouts depend only on --layout-seed, so the three colour rotations show the same mazes.
 
 Usage:
-    for k in 0 1 2; do .venv/bin/python scripts/render_examples.py --agent-seed $k; done
+    for k in 0 1 2; do python scripts/render_examples.py --agent-seed $k; done
 """
 
 import argparse

@@ -12,8 +12,8 @@ Every measure is kept as an exact fraction (counts of the 300 probe episodes, or
 so no rounding decides a threshold or a tie in the sign-flip test.
 
 Usage:
-    .venv/bin/python scripts/analyse.py renewal
-    .venv/bin/python scripts/analyse.py report
+    python scripts/analyse.py renewal
+    python scripts/analyse.py report
 """
 
 import argparse
