@@ -382,7 +382,7 @@ def gif_frames(stage: Stage, episode: Episode, font: ImageFont.FreeTypeFont) -> 
     return images
 
 
-def write_gif(images: Sequence[Image.Image], path: Path) -> None:
+def write_gif(images: Sequence[Image.Image], path: Path, frame_ms: int = FRAME_MS) -> None:
     """Save with one palette holding exactly the frames' own colours."""
     stack = np.stack([np.asarray(image) for image in images]).astype(np.uint32)
     codes = stack[..., 0] << 16 | stack[..., 1] << 8 | stack[..., 2]
@@ -395,7 +395,7 @@ def write_gif(images: Sequence[Image.Image], path: Path) -> None:
         frame = Image.fromarray(index)
         frame.putpalette(palette)
         frames.append(frame)
-    durations = [FRAME_MS] * (len(frames) - 1) + [LAST_FRAME_MS]
+    durations = [frame_ms] * (len(frames) - 1) + [max(frame_ms, LAST_FRAME_MS)]
     frames[0].save(
         path, save_all=True, append_images=frames[1:], duration=durations, loop=0, optimize=False
     )
@@ -583,6 +583,14 @@ def clip_rows(stage: Stage, episodes: Sequence[Episode]) -> list[dict[str, Any]]
     ]
 
 
+def frame_duration(text: str) -> int:
+    """A GIF frame's milliseconds: GIF times are in hundredths of a second."""
+    value = int(text)
+    if value <= 0 or value % 10:
+        raise argparse.ArgumentTypeError(f"{text} is not a positive multiple of 10")
+    return value
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--runs-dir", type=Path, default=an.RUNS_DIR)
@@ -593,6 +601,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--no-gifs", action="store_true", help="write only the sheets and clips.csv"
+    )
+    parser.add_argument(
+        "--frame-ms",
+        type=frame_duration,
+        default=FRAME_MS,
+        metavar="MS",
+        help="time per GIF frame, a multiple of 10 (default: %(default)s); the last "
+        f"frame lasts at least {LAST_FRAME_MS}",
     )
     return parser.parse_args(argv)
 
@@ -629,7 +645,8 @@ def main(argv: list[str] | None = None) -> None:
         table.extend(clip_rows(stage, episodes))
         if not args.no_gifs:
             for maze, episode in zip(MAZES, episodes, strict=True):
-                write_gif(gif_frames(stage, episode, font), args.out_dir / stage.gif_name(maze))
+                path = args.out_dir / stage.gif_name(maze)
+                write_gif(gif_frames(stage, episode, font), path, args.frame_ms)
         touches = "; ".join(touch_label(episode) for episode in episodes)
         print(f"{stage.title} (floor {stage.floor}): {touches}", flush=True)
 
