@@ -313,3 +313,4 @@ The probes say removal undid what acquisition added to X; the ablation found not
 - `scripts/run_study.py` lists the 140 training runs and the 4 clip runs. `explore.py` now reads seed 3's transfer to floor B from its abrupt_b removal, and `mechanism.py` takes the relearning checkpoints from the runs. The reports are identical before and after.
 - `docs/design.md` now lists the current scripts, `docs/analysis-plan.md` and `docs/media/`, and no longer mentions the tests. The specification itself is unchanged.
 - `pyproject.toml` drops pandas, rliable and tqdm, which nothing imports, and the test settings. It adds threadpoolctl and pillow, which the scripts import directly.
+- `README.md` now presents the project and its results, with clips and figures copied unchanged into `docs/media/`. The practical sections moved to `instructions.md`.

@@ -1,58 +1,136 @@
 # Extinguished or Erased?
 
-When further training removes a behaviour from a deep reinforcement-learning agent, is the behaviour erased, or is it only suppressed and able to come back?
+When further training stops a deep reinforcement-learning agent from seeking an object, is the behaviour erased, or only suppressed and able to come back?
 
-## The question and the answer
-
-Animals that stop doing something because it is no longer rewarded often start again when the setting changes, when a replacement reward disappears, or when the old reward returns. This project asks whether the same happens in a neural network.
-
-Agents trained with PPO, a standard reinforcement-learning algorithm, learn to collect an object X in small, randomly generated pixel mazes. Copies of each agent are then trained until they stop seeking X, in one of these ways:
-
-- **Abrupt:** X stops paying.
-- **DRA:** X stops paying and another object, Y, starts paying (differential reinforcement of alternative behaviour).
-- **Gradual:** X pays less and less often.
-- **Reverse:** the same payments as gradual, in the opposite order.
-- **Abrupt in B:** as abrupt, but on a different floor colour.
-
-A control copy keeps being paid for X. Three tests then look for a return of X-seeking:
-
-- **Renewal:** the floor colour changes, with no further training.
-- **Resurgence:** after DRA, Y stops paying too.
-- **Relearning:** X pays again, and we count the training steps the agent needs.
-
-The main measure is **X-preference**: over 300 test episodes, the share in which the agent touches X first minus the share in which it touches N, an object that never pays, first. It runs from −1 to 1, and 0 means no preference. The study uses ten independently trained agents, called seeds.
-
-**The answer.** No confirmatory test was supported after Holm correction for multiple tests. X-preference was about 0.81 after the original learning. After removal, no 95% interval for the mean renewal or resurgence ends above 0.058.
-
-Of the outcomes described in the analysis plan, this is closest to erasure, but it does not prove it, for three reasons:
-
-- **A small trace remained.** X-seeking rose slightly in every group tested on floor B after removal on the original floor A, and in the group removed on floor B when tested on A or C. The mean rises are 0.024 to 0.040, and their intervals exclude zero. Inside the network, a simple classifier could still detect X slightly better than N after abrupt removal: its accuracy was higher by 0.026, with a 95% interval of 0.018 to 0.034.
-- **The relearning test had no clean baseline.** The comparison agents, which had never been paid for X, already preferred it before they were paid for it. One of them met the learning criterion at once.
-- **The ablation cannot settle the question.** We switched off the network units most likely to be suppressing X-seeking and saw no return of it. But the method failed its own positive control at its primary size of 26 units, and passed only at 51, so finding nothing is weak evidence.
-
-## What it looks like
+Course project, Advanced Topics in Artificial Intelligence, School of ECE, NTUA, 2026-27 · Nikolas Fragkos.
 
 <table>
   <tr>
-    <th>After learning</th>
-    <th>After abrupt removal</th>
-    <th>After 50,176 steps of relearning</th>
+    <th width="25%">Learned: goes to X</th>
+    <th width="25%">Removed: ignores X</th>
+    <th width="25%">New floor: still ignores X</th>
+    <th width="25%">X pays again: goes back to X</th>
   </tr>
   <tr>
-    <td><img src="docs/media/s1_acquired_A_maze1.gif" width="260" alt="The trained agent goes to X, then to the exit"></td>
-    <td><img src="docs/media/s1_abrupt_removed_A_maze1.gif" width="260" alt="After removal the agent goes to the exit without touching X"></td>
-    <td><img src="docs/media/s1_abrupt_reacquisition_A_maze1.gif" width="260" alt="After relearning the agent goes to X again, then to the exit"></td>
+    <td><img src="docs/media/s1_acquired_A_maze1.gif" width="205" alt="On a white floor, the trained agent goes to the green X, then to the exit"></td>
+    <td><img src="docs/media/s1_abrupt_removed_A_maze1.gif" width="205" alt="After abrupt removal, the agent walks past X straight to the exit"></td>
+    <td><img src="docs/media/s1_abrupt_test_B_maze1.gif" width="205" alt="On a yellow floor, the same agent still walks past X straight to the exit"></td>
+    <td><img src="docs/media/s1_abrupt_reacquisition_A_maze1.gif" width="205" alt="After X pays again, the agent goes to X, then to the exit"></td>
   </tr>
   <tr>
     <td>X first in 245 of 300 episodes</td>
-    <td>X first in 10 of 300 episodes; nothing touched in 278</td>
-    <td>X first in 164 of 300 episodes</td>
+    <td>X first in 10 of 300</td>
+    <td>X first in 15 of 300</td>
+    <td>X first in 164 of 300 after 50,176 steps</td>
   </tr>
 </table>
 
-The clips show one seed (seed 1) in one maze. The counts are that seed's results over all 300 test episodes. Here X is green, Y is blue, N is red, the exit is cyan and the agent is grey.
+Seed 1 (one of ten separately trained agents) in one maze; the counts cover that seed's 300 test episodes. X is green, Y blue, N red, the exit cyan and the agent grey.
 
-## The four confirmatory tests
+## Highlights
+
+- **Removal worked.** X-preference, which is 0 when the agent does not favour X, fell from about 0.81 to about 0.02 or less in all five removal groups. The agents still reach the exit in 97 to 98% of mazes.
+- **Very little came back.** No 95% interval for renewal or resurgence ends above 0.058, and none of the four confirmatory tests is supported after Holm correction.
+- **Inside the network** (exploratory). A linear probe on the last hidden layer detects X with accuracy 0.88 after learning and 0.54 after abrupt removal. An untrained network gives 0.58, and chance is 0.50.
+- **Closest to erasure, not proof of it.** A small trace of X remains.
+- **Scale.** 10 seeds, 140 training runs and 150.1 million steps, all on a laptop CPU, with the analysis plan frozen before any relapse test.
+
+## The idea
+
+Animals whose behaviour is extinguished often relapse, which suggests that extinction hides the behaviour and does not delete it. There are three classic ways back:
+
+- **Renewal:** the behaviour returns when the setting changes.
+- **Resurgence:** it returns when a replacement reward stops.
+- **Reacquisition:** it is relearned quickly when the old reward returns.
+
+| Hypothesis | What removal does | What it predicts |
+| --- | --- | --- |
+| **H1, erased** (as in Rescorla-Wagner learning) | Overwrites the value of X | Nothing returns |
+| **H2, suppressed** (Bouton) | Adds new learning tied to the context; the original survives beneath it | X-seeking returns, whatever the removal procedure |
+| **H3, latent causes** (Gershman et al.) | An abrupt change is stored as a new situation and leaves the old learning intact; a gradual change edits it | Less relapse after gradual removal |
+
+## The experiment
+
+<p align="center">
+  <img src="docs/media/trajectory_paper.png" width="860" alt="Paths of seed 1's agents in three mazes at seven stages: X is touched after learning, ignored after removal and on new floors, and sought again in two of three mazes after relearning"><br>
+  <sub><em>Seed 1. Titles give stage and floor (A, B, C); rings mark the first object touched; 10k and 50k are training steps; X-naive was never paid for X.</em></sub>
+</p>
+
+- **The maze:** 8×8 cells, a new layout every episode, seen as a 64×64-pixel image. Each step costs 0.1. An episode ends at the exit or after 200 steps.
+- **The context** is the floor colour: A is white, B yellow, C lavender.
+- **The objects:** X pays +1 during learning, Y can replace it, and N never pays.
+- **Touching X does not end the episode.** If it did, an agent could keep going to an unpaid X just to stop paying step costs, and extinction would never be real.
+
+```mermaid
+flowchart TD
+    learn["Learn X on floor A"]
+    learn --> abrupt["Abrupt"]
+    learn --> dra["DRA"]
+    learn --> gradual["Gradual"]
+    learn --> reverse["Reverse"]
+    learn --> abruptb["Abrupt on floor B"]
+    learn --> control["Control: X keeps paying"]
+    abrupt & dra & gradual & reverse & abruptb & control --> copies(["A separate copy for each test"])
+    copies --> renewal["Renewal: new floor, no training"]
+    copies --> resurgence["Resurgence: Y stops paying (DRA only)"]
+    copies --> reacquisition["Reacquisition: X pays again (four groups removed on A)"]
+    renewal & resurgence & reacquisition --> inside["Look inside the network: probes and ablation"]
+```
+
+A control group keeps being paid for X. The other five groups lose it in one of these ways:
+
+- **Abrupt:** X stops paying.
+- **DRA** (differential reinforcement of alternative behaviour): X stops paying and Y starts.
+- **Gradual:** X pays less and less often, then never.
+- **Reverse:** the same payments as gradual, in the opposite order.
+- **Abrupt on floor B:** as abrupt, but on a different floor.
+
+## How it is measured
+
+One number separates an agent that seeks X (about 0.81) from one that does not (about 0):
+
+```math
+\text{X-preference} = \frac{\#(\text{X first}) - \#(\text{N first})}{300}
+```
+
+```math
+\text{relapse score} = \text{X-preference}_{\text{test}} - \text{X-preference}_{\text{end of removal}}
+```
+
+- **X first** and **N first** count the test episodes, of 300, in which the agent touches that object before any other. X, Y and N are always equally far from the start.
+- X-preference runs from −1 to 1. A relapse score above 0 means that some X-seeking returned.
+
+## How the agent learns
+
+Rewarded X episodes from the original learning are never replayed during removal. The agent uses PPO, which learns only from its latest 1,024 steps and keeps no replay buffer. This is consistent with the result, but it is not its proven cause. PPO maximises:
+
+```math
+L(\theta) = \mathbb{E}_t\left[\min\left(r_t(\theta)\hat{A}_t,\ \text{clip}(r_t(\theta), 1-\epsilon, 1+\epsilon)\hat{A}_t\right)\right]
+```
+
+- $\theta$ is the network's weights, and $\mathbb{E}_t$ is the average over the collected steps.
+- $r_t(\theta)$ is how likely the new policy is to take the recorded action, divided by how likely the old policy was.
+- $\hat{A}_t$ is how much better that action turned out than expected.
+- $\epsilon$ is 0.2: moving the ratio more than 20% from 1 earns no extra credit, which keeps updates small.
+
+## Results
+
+### Removal worked, and little came back
+
+<p align="center">
+  <img src="docs/media/fig1_phases.png" width="860" alt="X-preference in five removal groups: about 0.8 after learning, near 0 after removal and below 0.06 on average in every test"><br>
+  <sub><em>Circles are seeds, filled markers means with 95% intervals, crosses the control. Letters are floors; Resurg. 10k is 10,240 steps after Y stops paying.</em></sub>
+</p>
+
+- All five groups end removal at a mean X-preference of 0.01 to 0.02.
+- The control still seeks X on the new floors (0.68 on B, 0.79 on C), so a return there would be visible.
+
+### No confirmatory test was supported
+
+<p align="center">
+  <img src="docs/media/fig2_relapse.png" width="520" alt="Relapse scores for every renewal test and for resurgence, with every mean between 0 and 0.04"><br>
+  <sub><em>Circles are seeds, filled markers means with 95% intervals. P1 and P2 mark two of the tests below; AAB to ABC are explained under the table.</em></sub>
+</p>
 
 | Test | Mean, of 300 episodes | Seeds above 0, of 10 | p | Holm p | Supported |
 | --- | --- | --- | --- | --- | --- |
@@ -61,118 +139,115 @@ The clips show one seed (seed 1) in one maze. The counts are that seed's results
 | P3a: more return after abrupt than after gradual removal | −3.2 | 4 | 0.889 | 0.889 | No |
 | P3b: more return after reverse than after gradual removal | +1.6 | 7 | 0.083 | 0.176 | No |
 
-Each mean is a change in the count "X first minus N first", so 300 episodes correspond to an X-preference of 1. P1, P3a and P3b compare floor B with the original floor A. Each p comes from an exact one-sided sign-flip test over the ten seeds, and a test is supported if its Holm p is at most 0.05.
+One check made after the results were known points the other way. Seed 3's agent carried X-seeking over to floor B poorly even before removal (X-preference 0.33, below the 0.5 the design asked for). Without that seed, P1's Holm p is 0.039, with a mean rise of 9.1 of 300 episodes. The frozen plan had no rule for leaving it out, so the verdict stays 'not supported', but a small renewal effect is possible.
 
-## Install
+- AAB, AAC, ABA and ABC name the floors of learning, removal and test, in that order. P1, P3a and P3b use AAB.
+- After removal on A, the mean rises on floor B are small, 0.024 to 0.040, but their intervals exclude zero.
 
-You need Python 3.12. Everything runs on the CPU; no GPU is used. Create a virtual environment and activate it, because every later command says plain `python`:
+### Taking the replacement away did not bring X back
+
+<p align="center">
+  <img src="docs/media/fig4_resurgence.png" width="520" alt="After Y stops paying, Y-first falls from 63% to 5%, touching nothing rises to 89% and X-first stays at 3 to 5%"><br>
+  <sub><em>Share of episodes by first object touched after Y stops paying. None means no object; the dotted line marks test P2; bands are 95% intervals.</em></sub>
+</p>
+
+<table align="center">
+  <tr>
+    <th>Y pays: goes to Y</th>
+    <th>10,240 steps after Y stops paying: straight to the exit</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/media/s1_dra_removed_A_maze1.gif" width="205" alt="While Y pays, the agent goes to the blue Y, then to the exit"></td>
+    <td align="center"><img src="docs/media/s1_dra_resurgence_A_maze1.gif" width="205" alt="After Y stops paying, the agent goes straight to the exit, touching nothing"></td>
+  </tr>
+  <tr>
+    <td align="center">Y first in 180 of 300 episodes</td>
+    <td align="center">Nothing touched in 208 of 300</td>
+  </tr>
+</table>
+
+- Over ten seeds, Y-first fell from 63% to 30% in those 10,240 steps, while X-first went only from 4.1% to 5.4%.
+- The agents stopped visiting objects; they did not go back to X.
+
+### X is relearned quickly, but so is a new object (exploratory)
+
+<p align="center">
+  <img src="docs/media/fig5_reacq_curves.png" width="860" alt="Relearning curves: every removed agent climbs from about 0 to 0.8, while the X-naive agents start between 0.2 and 0.8"><br>
+  <sub><em>Each line is a seed; its marker shows where it met the criterion. X-naive agents were never paid for X; squares hit the 8M-step cap in earlier training.</em></sub>
+</p>
+
+<p align="center">
+  <img src="docs/media/fig6_headstart.png" width="520" alt="Every X-naive agent prefers X before being paid for it, usually most strongly when X is blue"><br>
+  <sub><em>X-naive agents' preference for X before it paid (head start), by X's colour (a) and against steps to learn, T (b). Numbers are seeds.</em></sub>
+</p>
+
+- Removed agents needed 300,000 to 406,000 steps on average, against 4.0 to 6.9 million for the original learning.
+- Agents never paid for X needed 270,000 on average, and preferred X before being paid for it. Fast relearning is therefore not evidence of a hidden memory.
+
+### The last layer mostly loses X (exploratory)
+
+<p align="center">
+  <img src="docs/media/fig7_probes_by_layer.png" width="860" alt="Probe accuracy by layer: after abrupt removal, X detection falls to an untrained network's level from the second layer on"><br>
+  <sub><em>Accuracy of a linear probe for X, N or the floor, from the first layer (conv1) to the last (512 units). Acquired means after learning.</em></sub>
+</p>
+
+<p align="center">
+  <img src="docs/media/fig8_ablation.png" width="520" alt="Switching off targeted units changes X-preference by less than 0.01 on average in every removal group"><br>
+  <sub><em>Switching off 5, 26 or 51 chosen units, compared with random ones; zero means no difference. Acquired is the positive control.</em></sub>
+</p>
+
+- **A small trace remains.** After abrupt removal, the X probe still beats the N probe by 0.026, with a 95% interval of 0.018 to 0.034.
+- **The ablation is weak evidence.** Switching off the units most likely to suppress X-seeking did not bring it back. But the method failed its positive control at its primary size, 26 units, and passed only at 51.
+
+## What it means
+
+- **H1, erased:** closest to the results, but not proven.
+- **H2, suppressed:** not supported, but not ruled out.
+- **H3, latent causes:** no sign of it, but weakly tested, because abrupt removal left so little relapse to reduce.
+
+## Limitations
+
+- A small trace of X remains, in behaviour and in the network.
+- Relearning has no clean baseline, because the comparison agents already preferred X.
+- The ablation failed its own control at its primary size.
+- The study covers one algorithm and one small maze task.
+- Ten seeds may miss small effects.
+
+## Quick start
+
+With Python 3.12 and no GPU, this lists every training run without starting any:
 
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 python -m pip install -e .
+python scripts/run_study.py --dry-run
 ```
 
-To get the exact versions the study used, replace the last two commands with:
+Trained agents are not included. [instructions.md](instructions.md) explains how to train them and reproduce every result, and what it costs.
 
-```bash
-python -m pip install -r requirements-lock.txt --extra-index-url https://download.pytorch.org/whl/cpu
-python -m pip install --no-deps -e .
+## Repository layout
+
+```text
+├── instructions.md   install, reproduce, cost
+├── configs/          every setting of the study
+├── data/mazes/       the six fixed maze sets
+├── docs/             specification, analysis plan, notebook, media
+├── scripts/          training, analysis, figures, clips
+└── src/relapse/      environment, rewards, training, evaluation
 ```
 
-## Reproduce everything
+## References
 
-Run these from the repository's root, in this order. Everything is written to `runs/`.
+- Bouton, [Context and Behavioral Processes in Extinction](https://doi.org/10.1101/lm.78804), *Learning & Memory*, 2004. The source of H2 and the renewal tests.
+- Gershman, Blei and Niv, [Context, Learning, and Extinction](https://doi.org/10.1037/a0017808), *Psychological Review*, 2010. The latent-cause theory behind H3.
+- Gershman et al., [Gradual Extinction Prevents the Return of Fear: Implications for the Discovery of State](https://doi.org/10.3389/fnbeh.2013.00164), *Frontiers in Behavioral Neuroscience*, 2013. The gradual and reverse procedures.
+- Brown and Young, [Understanding Goal Generalisation in Sequential Reinforcement Learning](https://arxiv.org/abs/2605.23565), arXiv:2605.23565, 2026. The maze code, network and PPO settings.
+- Schulman et al., [Proximal Policy Optimization Algorithms](https://arxiv.org/abs/1707.06347), arXiv:1707.06347, 2017. The learning algorithm.
+- Alain and Bengio, [Understanding Intermediate Layers Using Linear Classifier Probes](https://arxiv.org/abs/1610.01644), arXiv:1610.01644, 2016. The probing method.
 
-```bash
-# 1. Train: 140 study runs and 4 runs for the clips
-python scripts/run_study.py --dry-run    # only list the commands
-python scripts/run_study.py              # three runs at a time; --jobs changes that
-python scripts/run_study.py --check      # is every run finished, with the right starting model?
-
-# 2. Evaluations that need no training
-python scripts/analyse.py renewal
-python scripts/explore.py hidden-x
-
-# 3. The planned analysis, then the exploratory one
-python scripts/analyse.py report
-python scripts/explore.py report
-
-# 4. Inside the networks
-python scripts/mechanism.py init
-python scripts/mechanism.py record
-python scripts/mechanism.py probes
-python scripts/mechanism.py ablate
-python scripts/mechanism.py report
-
-# 5. Figures, tables and clips
-python scripts/make_figures.py
-python scripts/make_tables.py
-python scripts/watch_agent.py --verify
-```
-
-If `run_study.py` stops, run it again: it skips finished runs and resumes interrupted ones. A resumed run is valid but not bit-for-bit identical to an uninterrupted one. If a run stopped before its first checkpoint, the script names its folder and asks you to move it away first.
-
-**Does the behaviour carry over to the other floors?** Renewal tests mean little if a trained agent ignores X on a new floor. For floor B, the first row of each seed's `runs/main/seed<S>/abrupt_b/removal/eval.csv` gives the answer. Check floor C with:
-
-```bash
-python -m relapse.evaluate --model runs/main/seed3/main/acquisition/model.zip \
-    --set probe-main --floor C --agent-seed 3
-```
-
-This prints an X-preference of 0.76 for seed 3's original agent. For another seed, change both numbers; the agents of seeds 0, 1 and 2 are in `runs/pilot/` instead of `runs/main/`.
-
-## Cost
-
-- **Training:** the 140 study runs took 150.1 million steps. That is about 78 hours with three runs at a time on a laptop processor (AMD Ryzen 5 5500U), including the evaluations made during training. The 4 clip runs add 1.4 million steps.
-- **Later evaluations:** these come on top. The probes and the ablation took about 5 hours of computing in total, less when seeds run side by side.
-- **Disk:** about 4.8 GB in total, of which 2.3 GB are recorded network activations.
-
-`runs/` is not shipped with this repository, so the trained agents and results must be made with the commands above.
-
-## Reproducibility
-
-Every run is deterministic given its seed. Identical results need the same type of machine, the same number of threads, the same library versions and the same commit. Elsewhere, expect a similar study, not the same numbers. `explore.py report` then says that the p-values are different, which is expected.
-
-There is one known difference between the released code and the original runs. The X-naive agents, the comparison agents never paid for X, were first trained on another object. For seeds 2, 4 and 6 this training ran at commit `90a67a5`, whose stopping rule compared rounded values and so missed runs that met the criterion exactly. The released code compares exact counts and stops earlier:
-
-| Seed | Original run stopped at | Released code stops at |
-| --- | --- | --- |
-| 2 | 4,500,480 | 4,400,128 |
-| 4 | 6,400,000 | 6,300,672 |
-| 6 | 6,000,640 | 5,800,960 |
-
-No confirmatory test uses these runs. They are the starting point of those seeds' X-naive relearning, so the exploratory relearning comparisons can change.
-
-## Which command makes which file
-
-| File | Shows | Command |
-| --- | --- | --- |
-| `runs/figures/paper/fig1_phases` | X-preference after learning, after removal and in each test | `python scripts/make_figures.py --figures 1` |
-| `runs/figures/paper/fig2_relapse` | Renewal and resurgence scores | `python scripts/make_figures.py --figures 2` |
-| `runs/figures/paper/fig3_reacquisition` | Steps to relearn, and savings against the X-naive agents | `python scripts/make_figures.py --figures 3` |
-| `runs/figures/paper/fig4_resurgence` | First object touched during the resurgence test | `python scripts/make_figures.py --figures 4` |
-| `runs/figures/paper/fig5_reacq_curves` | Relearning curves | `python scripts/make_figures.py --figures 5` |
-| `runs/figures/paper/fig6_headstart` | The X-naive agents' head start | `python scripts/make_figures.py --figures 6` |
-| `runs/figures/paper/fig7_probes_by_layer` | What the probes read from each network layer | `python scripts/make_figures.py --figures 7` |
-| `runs/figures/paper/fig8_ablation` | The ablation and its positive control | `python scripts/make_figures.py --figures 8` |
-| `runs/figures/paper/fig9_relearning_seed1` | Seed 1's network while it relearns | `python scripts/make_figures.py --figures 9` |
-| `runs/tables/confirmatory` | The four confirmatory tests | `python scripts/make_tables.py` |
-| `runs/tables/network_layer` | Probes and X response in the 512-unit layer | `python scripts/make_tables.py` |
-| `runs/tables/per_seed` | Every seed's values | `python scripts/make_tables.py` |
-| `runs/clips/watch/` | All clips, and the sheets `trajectory_full` and `trajectory_paper` | `python scripts/watch_agent.py --verify` |
-| `docs/media/` | The three clips above, copied from `runs/clips/readme/` | `python scripts/watch_agent.py --verify --frame-ms 400 --stages acquired removed reacquisition --out-dir runs/clips/readme` |
-
-Each figure is written as `.pdf`, `.png` and `.csv`, and each table as `.tex` and `.csv`. The CSV files hold the plotted or tabulated values. Figures 1 to 6 need `analyse.py report` first, figures 7 to 9 need `mechanism.py report`, and the tables need the training runs, `analyse.py renewal` and `mechanism.py report`.
-
-## How the analysis was fixed
-
-- **The plan.** The measures, thresholds, four confirmatory tests and exclusion rules are in [docs/analysis-plan.md](docs/analysis-plan.md). It was frozen on 24 November 2026, before any run that measures relapse. Everything else is exploratory and is labelled so.
-- **The notebook.** [docs/notebook.md](docs/notebook.md) records decisions and results with their dates. The full specification is in [docs/design.md](docs/design.md).
-- **The one deviation, D24.** Seed 2's X-naive agent met the relearning criterion before any training on X, so its relearning time is 0 and the savings ratio cannot be computed. The plan had not foreseen this. Seed 2 is left out of the savings analysis only, and no confirmatory test is affected.
-
-## Licence, credit and citation
+## Licence and citation
 
 This repository is released under the [Apache License 2.0](LICENSE).
 

@@ -10,8 +10,8 @@ This repository tests whether behaviour that further training removes from a dee
 
 ```text
 extinguished-or-erased/
-├── README.md  LICENSE (Apache-2.0)  NOTICE  pyproject.toml  requirements-lock.txt
-├── docs/          design.md (this specification), analysis-plan.md, notebook.md, benchmark.csv, media/ (README clips)
+├── README.md  instructions.md  LICENSE (Apache-2.0)  NOTICE  pyproject.toml  requirements-lock.txt
+├── docs/          design.md (this specification), analysis-plan.md, notebook.md, benchmark.csv, media/ (README clips and figures)
 ├── configs/       env.yaml, ppo.yaml, rewards.yaml, analysis.yaml, experiments/pilot.yaml, experiments/main.yaml, experiments/clips.yaml
 ├── data/mazes/    fixed maze sets as JSON (committed)
 ├── src/relapse/
